@@ -113,4 +113,59 @@ const mapText = `document.querySelector('#map').textContent`;
   await b.close();
 }
 
+// ── createMapView로 두 번째 지도를 만들어도 홈 지도의 핀·버튼·영역 맞추기와 섞이지 않음 ──
+{
+  const b = await launch('ux-map-second');
+  await prepare(b, { places });
+  await b.waitFor(`document.querySelectorAll('#map .pin').length === 2`, 5000);
+  const v = await b.ev(`(async () => {
+    const { createMapView, homeMap } = await import('./map-ui.js');
+    const area = document.createElement('div');
+    area.style.cssText = 'position:fixed;left:0;top:0;width:200px;height:200px';
+    const el = document.createElement('div');
+    el.className = 'map';
+    area.append(el);
+    document.body.append(area);
+    const picked = [];
+    const second = createMapView({
+      el, area, idPrefix: 'second-',
+      pin: (item, selected) => ({ html: '<i></i>', label: item.label, title: item.label }),
+      onSelect: (id, opts) => picked.push([id, opts ?? null]),
+    });
+    const items = [{ id: 'a', lat: 35, lng: 128, label: '필지 A' }, { id: 'b', lat: 35.1, lng: 128.1, label: '필지 B' }, { id: 'c', lat: 35.2, lng: 128.2, label: '필지 C' }];
+    second.render(items, 'b'); // 준비 전 — 준비되면 그린다
+    second.fit(items);
+    const home = window.__kakaoMaps[0];
+    const homeCalls = home.__calls.length;
+    second.start();
+    await new Promise((r) => setTimeout(r, 300));
+    el.querySelector('.pin[data-id="a"]').click();
+    el.querySelector('.pin[data-id="c"]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    const out = {
+      state: second.state, homeState: homeMap.state, maps: window.__kakaoMaps.length,
+      homePins: [...document.querySelectorAll('#map .pin')].map((p) => p.getAttribute('aria-label')),
+      secondPins: [...el.querySelectorAll('.pin')].map((p) => p.getAttribute('aria-label') + (p.classList.contains('selected') ? '*' : '')),
+      controls: [document.querySelectorAll('.map-area > .map-controls').length, area.querySelectorAll('.map-controls').length],
+      ids: [!!document.querySelector('#locate-btn'), !!document.querySelector('#second-locate-btn')],
+      homeCallsAfter: home.__calls.slice(homeCalls).map((c) => c[0]),
+      secondBounds: window.__kakaoMaps[1].__calls.some((c) => c[0] === 'setBounds'),
+      picked,
+    };
+    second.render([items[0]], null);
+    out.secondAfterRemove = el.querySelectorAll('.pin').length;
+    out.homeAfterRemove = document.querySelectorAll('#map .pin').length;
+    area.remove();
+    return out;
+  })()`);
+  check('두 번째 지도: 준비 전 render·fit이 준비 뒤 반영, 핀은 자기 칸에만(고른 핀 표시)',
+    v.state === 'ready' && v.maps === 2 && v.secondBounds && v.secondPins.join() === '필지 A,필지 B*,필지 C', v);
+  check('두 번째 지도를 만들고 그려도 홈 지도 핀·상태·지도 호출은 그대로',
+    v.homeState === 'ready' && v.homePins.length === 2 && v.homePins.every((l) => /^(SW_01|TB_01), /.test(l)) && v.homeCallsAfter.length === 0 && v.homeAfterRemove === 2, v);
+  check('지도 버튼은 지도마다 자기 칸에, id는 앞말로 겹치지 않음', v.controls.join() === '1,1' && v.ids.join() === 'true,true', v);
+  check('핀 누르기는 onSelect(id), Enter는 onSelect(id, { pan: true })', JSON.stringify(v.picked) === '[["a",null],["c",{"pan":true}]]', v.picked);
+  check('두 번째 지도에서 빠진 핀만 지움', v.secondAfterRemove === 1, v);
+  check('콘솔 오류·예외 0건(두 번째 지도)', b.errors.length === 0, b.errors);
+  await b.close();
+}
+
 await finish(null);

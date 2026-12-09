@@ -269,18 +269,18 @@ await ev(`__e2e.row('SW_05').click()`);
 await sleep(150);
 await ev(`document.querySelector('.panel').scrollTop = 120`);
 await sleep(100);
-const h0 = await ev(`({ scroll: document.querySelector('.panel').scrollTop, html: document.querySelector('#place-list').outerHTML, sel: document.querySelector('#detail-title')?.firstChild?.textContent ?? null, mapW: Math.round(document.querySelector('#map').getBoundingClientRect().width), mapH: Math.round(document.querySelector('#map').getBoundingClientRect().height), pins: document.querySelectorAll('.pin').length })`);
+const h0 = await ev(`({ scroll: document.querySelector('.panel').scrollTop, html: document.querySelector('#place-list').outerHTML, sel: document.querySelector('#detail-title')?.firstChild?.textContent ?? null, mapW: Math.round(document.querySelector('#map').getBoundingClientRect().width), mapH: Math.round(document.querySelector('#map').getBoundingClientRect().height), pins: document.querySelectorAll('#map .pin').length })`);
 await ev(`document.querySelector('#tab-survey').click()`);
 await b.waitFor(`document.querySelectorAll('#survey-list .survey-row').length === 5`, 4000);
-await ev(`document.querySelector('#survey-view').scrollTop = 200`);
+await ev(`document.querySelector('#survey-panel').scrollTop = 200`);
 await ev(`document.querySelector('#tab-home').click()`);
 await sleep(200);
-const h1 = await ev(`({ scroll: document.querySelector('.panel').scrollTop, html: document.querySelector('#place-list').outerHTML, sel: document.querySelector('#detail-title')?.firstChild?.textContent ?? null, mapW: Math.round(document.querySelector('#map').getBoundingClientRect().width), mapH: Math.round(document.querySelector('#map').getBoundingClientRect().height), pins: document.querySelectorAll('.pin').length,
+const h1 = await ev(`({ scroll: document.querySelector('.panel').scrollTop, html: document.querySelector('#place-list').outerHTML, sel: document.querySelector('#detail-title')?.firstChild?.textContent ?? null, mapW: Math.round(document.querySelector('#map').getBoundingClientRect().width), mapH: Math.round(document.querySelector('#map').getBoundingClientRect().height), pins: document.querySelectorAll('#map .pin').length,
   layoutVis: getComputedStyle(document.querySelector('.layout')).visibility, view: !document.querySelector('#survey-view').hidden, tab: document.querySelector('#tab-home').getAttribute('aria-selected') })`);
 check('홈 포인트로 돌아오면 목록·스크롤·고른 장소·지도 크기·핀이 그대로', h1.layoutVis === 'visible' && !h1.view && h1.tab === 'true' && h1.scroll === h0.scroll && h1.html === h0.html && h1.sel === h0.sel && h1.mapW === h0.mapW && h1.mapH === h0.mapH && h1.pins === h0.pins, { h0: { ...h0, html: h0.html.length }, h1: { ...h1, html: h1.html.length } });
 await ev(`document.querySelector('#tab-survey').click()`);
 await sleep(100);
-check('답사 탭으로 다시 오면 목록을 또 받지 않고 스크롤도 그대로', (await calls('list_survey')).length === 1 && (await ev(`document.querySelector('#survey-view').scrollTop`)) === 200);
+check('답사 탭으로 다시 오면 목록을 또 받지 않고 스크롤도 그대로', (await calls('list_survey')).length === 1 && (await ev(`document.querySelector('#survey-panel').scrollTop`)) === 200);
 // 키보드: ← → Home End
 await ev(`document.querySelector('#tab-survey').focus()`);
 await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37 });
@@ -297,8 +297,8 @@ check('답사 탭에서 제목(HOME POINT NAVI)을 누르면 홈 포인트로 �
 await ev(`document.querySelector('#tab-survey').click()`);
 await b.setViewport(1280, 800, false);
 await sleep(300);
-v = await ev(`(() => { const view = document.querySelector('#survey-view'); const r = view.getBoundingClientRect(); const row = view.querySelector('.survey-row').getBoundingClientRect(); return { overflowX: document.documentElement.scrollWidth > innerWidth || view.scrollWidth > view.clientWidth, w: Math.round(row.width), left: Math.round(row.left), tabsLeft: Math.round(document.querySelector('#tab-home').getBoundingClientRect().left), viewH: Math.round(r.height), appH: Math.round(document.querySelector('.app').getBoundingClientRect().height) }; })()`);
-check('1280px: 가로 넘침 없음, 줄 폭은 880px 이하로 가운데', !v.overflowX && v.w <= 880 && v.left > 100, v);
+v = await ev(`(() => { const view = document.querySelector('#survey-view'); const r = view.getBoundingClientRect(); const row = view.querySelector('.survey-row').getBoundingClientRect(); return { overflowX: document.documentElement.scrollWidth > innerWidth || view.scrollWidth > view.clientWidth, w: Math.round(row.width), left: Math.round(row.left), mapLeft: Math.round(document.querySelector('#survey-map').getBoundingClientRect().left), tabsLeft: Math.round(document.querySelector('#tab-home').getBoundingClientRect().left), viewH: Math.round(r.height), appH: Math.round(document.querySelector('.app').getBoundingClientRect().height) }; })()`);
+check('1280px: 가로 넘침 없음, 줄은 왼쪽 목록 칸(400px 안)에, 지도는 그 오른쪽(홈 포인트와 같은 배치)', !v.overflowX && v.w <= 400 && v.left < 100 && v.mapLeft >= 400, v);
 await b.shot('ux-survey-1280');
 await b.setViewport(390, 844, true);
 await sleep(200);
