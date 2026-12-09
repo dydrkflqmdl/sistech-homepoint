@@ -8,7 +8,7 @@ import { authEpoch, authFailed, signedIn } from './session.js';
 import * as api from './api.js';
 import { routeActions } from './directions-ui.js';
 import { XlsxError, readXlsx, writeXlsx } from './xlsx.js';
-import { SURVEY_RESULTS, SURVEY_SHEET, groupByEupmyeon, readSurveySheets, surveyExportRows, surveyKey } from './survey.js';
+import { SURVEY_RESULTS, SURVEY_SHEET, groupByEupmyeon, isSurveySheetName, readSurveySheets, surveyExportRows, surveyKey } from './survey.js';
 
 const XLSX_TYPE = 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet';
 // 메모는 마지막 글자를 친 1초 뒤에 저장한다(memo-ui.js와 같다). 결과를 고르면 바로 저장한다.
@@ -548,6 +548,13 @@ function discardAndReload(id) {
   const d = drafts.get(id);
   if (d) clearTimeout(d.timer);
   drafts.delete(id);
+  // 목록을 받는 중이거나 올리는 중이라 지금 다시 받지 못해도, 줄은 적던 글·안내를 버리고 마지막으로 받은 서버 값으로 돌린다.
+  const r = rows.get(id);
+  if (r) {
+    r.select.value = r.p.result ?? '';
+    r.memo.value = r.p.memo ?? '';
+    syncRow(id);
+  }
   if (S.busy || S.loading) return;
   loadSurvey();
 }
@@ -607,13 +614,14 @@ export function dropSurveyFiles(files) {
 
 // 올리기 전에 지금 목록과 비교해 몇 개가 새로 생기고 갱신되고 빠지는지(그중 결과가 있는 필지는 몇 개인지) 보여 주고 묻는다.
 // 빠지는 필지가 있으면 한 번 더 묻는다.
-function confirmImport(file, parcels, current) {
+function confirmImport(file, parcels, current, missing) {
   const inFile = new Set(parcels.map(surveyKey));
   const keys = new Set(current.map(surveyKey));
   const fresh = parcels.filter((p) => !keys.has(surveyKey(p))).length;
   const gone = current.filter((p) => !inFile.has(surveyKey(p)));
   const goneWithResult = gone.filter((p) => p.result).length;
-  const summary = `"${file.name}"에서 필지 ${parcels.length}개를 읽었습니다.\n새로 ${fresh}개, 기존 ${parcels.length - fresh}개(파일 내용으로 갱신), 목록에서 빠짐 ${gone.length}개(그중 답사 결과가 있는 필지 ${goneWithResult}개).\n올릴까요?`;
+  const missingNote = missing.length > 0 ? `\n파일에 없는 열: ${missing.join(', ')}, 이 열의 기존 값은 비워집니다.` : '';
+  const summary = `"${file.name}"에서 필지 ${parcels.length}개를 읽었습니다.\n새로 ${fresh}개, 기존 ${parcels.length - fresh}개(파일 내용으로 갱신), 목록에서 빠짐 ${gone.length}개(그중 답사 결과가 있는 필지 ${goneWithResult}개).${missingNote}\n올릴까요?`;
   if (!confirm(summary)) return false;
   if (gone.length === 0) return true;
   return confirm(`파일에 없는 필지 ${gone.length}개(그중 답사 결과가 있는 필지 ${goneWithResult}개)가 목록과 엑셀 내려받기에서 빠집니다.\n결과·메모는 지워지지 않고, 같은 필지를 다시 올리면 돌아옵니다.\n그래도 올릴까요?`);
@@ -622,21 +630,27 @@ function confirmImport(file, parcels, current) {
 async function importFile(file) {
   if (S.busy) return;
   const epoch = authEpoch;
+  // 저장을 기다리는 동안에도 잠가 둔다(올리기를 두 번 시작하지 않게).
+  S.busy = 'import';
   S.notice = null;
   S.errors = [];
-  if (!(await settle())) return;
-  S.busy = 'import';
   renderToolbar();
   try {
+    const settled = await settle();
+    // 기다리는 사이 로그아웃·다른 계정 로그인이 있었으면 그 화면(새 S)을 건드리지 않고 끝낸다.
+    if (epoch !== authEpoch || !settled) return;
     let sheets;
     try {
-      sheets = await readXlsx(await file.arrayBuffer());
+      // 큰 시트가 섞인 파일에서도 '1차 답사' 시트만 읽는다.
+      sheets = await readXlsx(await file.arrayBuffer(), { sheetFilter: isSurveySheetName });
     } catch (err) {
+      if (epoch !== authEpoch) return;
       if (!(err instanceof XlsxError)) api.logCause('답사 파일 읽기 실패', err);
       S.errors = [err instanceof XlsxError ? err.message : '파일을 읽지 못했습니다. 다시 골라 주세요.'];
       return;
     }
-    const { parcels, errors } = readSurveySheets(sheets);
+    if (epoch !== authEpoch) return;
+    const { parcels, errors, missing } = sheets.length === 0 ? { parcels: [], errors: [`'${SURVEY_SHEET}' 시트를 찾을 수 없습니다.`], missing: [] } : readSurveySheets(sheets);
     if (errors.length > 0) {
       S.errors = errors;
       return;
@@ -644,7 +658,7 @@ async function importFile(file) {
     // 화면의 목록이 낡았을 수 있어 서버의 지금 목록과 비교한다.
     const current = await api.listSurvey();
     if (epoch !== authEpoch) return;
-    if (!confirmImport(file, parcels, current)) return;
+    if (!confirmImport(file, parcels, current, missing)) return;
     const res = await api.importSurvey(parcels);
     if (epoch !== authEpoch) return;
     S.notice = `올렸습니다. 새로 ${res.inserted}, 갱신 ${res.updated}, 목록에서 빠짐 ${res.removed}, 되살림 ${res.restored}`;
@@ -668,13 +682,15 @@ function dateStamp(d = new Date()) {
 
 // 내려받기는 화면의 목록이 아니라 서버의 지금 값을 받아 만든다(다른 사람이 방금 적은 결과까지).
 async function exportXlsx() {
-  if (S.busy || !(await settle())) return;
+  if (S.busy) return;
   const epoch = authEpoch;
   S.busy = 'export';
   S.notice = null;
   S.errors = [];
   renderToolbar();
   try {
+    const settled = await settle();
+    if (epoch !== authEpoch || !settled) return;
     const parcels = await api.listSurvey();
     if (epoch !== authEpoch) return;
     if (parcels.length === 0) {

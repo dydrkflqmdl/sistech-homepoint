@@ -198,7 +198,8 @@ function parseSheet(xml, shared) {
 }
 
 // 시트 이름과 데이터를 시트 순서대로 돌려준다. 손상·xlsx 아님이면 XlsxError.
-export async function readXlsx(data) {
+// sheetFilter((name) => boolean)를 주면 true인 시트만 풀고 해석한다(행·열 상한도 그 시트에만 적용). 고른 시트가 없으면 빈 배열.
+export async function readXlsx(data, { sheetFilter } = {}) {
   const bytes = toBytes(data);
   const zip = readZipDirectory(bytes);
   const text = (name) => readEntry(zip, bytes, name);
@@ -212,26 +213,29 @@ export async function readXlsx(data) {
   const bookRels = await text(`${bookDir}_rels/${bookPath.slice(bookDir.length)}.rels`);
   const targets = new Map(relationships(bookRels ?? '').map((r) => [r.Id, r.Target]));
 
+  const all = [...book.matchAll(/<(?:\w+:)?sheet\b([^>]*?)\/?>/g)].map((m) => attrsOf(m[1]));
+  if (all.length === 0) throw new XlsxError('xlsx 파일에 시트가 없습니다.');
+  const chosen = sheetFilter ? all.filter((a) => sheetFilter(a.name ?? '')) : all;
+  if (chosen.length === 0) return [];
+
   const sst = [...targets.values(), 'sharedStrings.xml'].find((t) => /sharedStrings\.xml$/i.test(t));
   const sstXml = sst ? await text(resolvePath(bookDir, sst)) : null;
   const shared = sstXml ? parseSharedStrings(sstXml) : [];
 
   const sheets = [];
-  for (const m of book.matchAll(/<(?:\w+:)?sheet\b([^>]*?)\/?>/g)) {
-    const a = attrsOf(m[1]);
+  for (const a of chosen) {
     const target = targets.get(a.id);
     const xml = target ? await text(resolvePath(bookDir, target)) : null;
     if (xml === null) throw new XlsxError(`xlsx 파일이 손상되었습니다(시트 '${a.name}'의 데이터가 없습니다).`);
     sheets.push({ name: a.name ?? '', rows: parseSheet(xml, shared) });
   }
-  if (sheets.length === 0) throw new XlsxError('xlsx 파일에 시트가 없습니다.');
   return sheets;
 }
 
 // ---------- 쓰기 ----------
 
 // 제어 문자·짝 없는 서로게이트는 XML에 못 쓴다. 엑셀 방식(_xHHHH_)으로 적는다.
-const BAD_CHARS = /[\u0000-\u0008\u000B-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+const BAD_CHARS = /[\u0000-\u0008\u000B-\u001F\uFFFE\uFFFF]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
 const hex4 = (ch) => `_x${ch.charCodeAt(0).toString(16).toUpperCase().padStart(4, '0')}_`;
 const escText = (s) =>
   s

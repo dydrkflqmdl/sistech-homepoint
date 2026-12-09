@@ -246,3 +246,31 @@ test('터무니없이 큰 셀 위치는 거절한다', async () => {
   ]);
   await assert.rejects(readXlsx(bytes), XlsxError);
 });
+
+// 상한(20만 행)을 넘는 시트와 평범한 시트가 함께 든 파일
+const bigAndSmall = () => {
+  const sheetRels = [1, 2].map((n) => `<Relationship Id="rId${n}" Type="x/worksheet" Target="worksheets/s${n}.xml"/>`).join('');
+  return makeZip([
+    { name: '_rels/.rels', text: rootRels },
+    { name: 'xl/workbook.xml', text: `<workbook ${NS} ${RNS}><sheets><sheet name="큰 시트" sheetId="1" r:id="rId1"/><sheet name="1차 답사" sheetId="2" r:id="rId2"/></sheets></workbook>` },
+    { name: 'xl/_rels/workbook.xml.rels', text: `<Relationships xmlns="${REL_NS}">${sheetRels}</Relationships>` },
+    { name: 'xl/worksheets/s1.xml', text: sheetXml('<row r="1048576"><c r="A1048576"><v>1</v></c></row>') },
+    { name: 'xl/worksheets/s2.xml', text: sheetXml('<row r="1"><c r="A1" t="inlineStr"><is><t>읍면</t></is></c></row>') },
+  ]);
+};
+
+test('sheetFilter: 고른 시트만 풀고 해석한다(다른 시트의 상한 검사·빈칸 채우기는 건너뛴다)', async () => {
+  const bytes = bigAndSmall();
+  await assert.rejects(readXlsx(bytes), XlsxError); // 옵션이 없으면 모든 시트를 해석하므로 예전처럼 거절
+  const sheets = await readXlsx(bytes, { sheetFilter: (name) => name === '1차 답사' });
+  assert.deepEqual(sheets, [{ name: '1차 답사', rows: [['읍면']] }]);
+  assert.deepEqual(await readXlsx(bytes, { sheetFilter: () => false }), []); // 고른 시트가 없으면 빈 배열
+  await assert.rejects(readXlsx(bytes, { sheetFilter: (name) => name === '큰 시트' }), XlsxError); // 고른 시트가 크면 거절
+});
+
+test('sheetFilter: 옵션이 없거나 빈 옵션이면 모든 시트, 고른 시트 순서는 파일 순서', async () => {
+  const bytes = openpyxlLike();
+  assert.deepEqual((await readXlsx(bytes, {})).map((s) => s.name), ['요약', '1차 답사']);
+  assert.deepEqual((await readXlsx(bytes, { sheetFilter: () => true })).map((s) => s.name), ['요약', '1차 답사']);
+  assert.deepEqual((await readXlsx(bytes, { sheetFilter: (n) => n === '요약' })).map((s) => s.name), ['요약']);
+});

@@ -14,26 +14,26 @@ export const SURVEY_RESULTS = ['마늘', '양파', '미경작', '기타 작물',
 
 // 머리글 열 → 필드. 이름은 공백을 모두 지운 뒤 비교하고, 짧은 별칭도 받는다. Q·R열(결과·메모)은 읽지 않는다(결과는 앱에서만 적는다).
 const COLUMNS = [
-  { field: 'eupmyeon', names: ['읍면'], required: true },
-  { field: 'seq', names: ['답사순서'], required: true },
-  { field: 'priority', names: ['우선'] },
-  { field: 'address', names: ['주소(리지번)', '주소'], required: true },
-  { field: 'pnu', names: ['pnu'], required: true },
-  { field: 'area', names: ['면적㎡', '면적'] },
-  { field: 'jimok', names: ['지목'] },
-  { field: 'uncult', names: ['미경작판정'] },
-  { field: 'team1', names: ['1팀판독'] },
-  { field: 'team2', names: ['2팀판독'] },
-  { field: 'other_crop', names: ['다른팀작물'] },
-  { field: 'home', names: ['가까운비행홈(담당)', '가까운비행홈'] },
-  { field: 'home_km', names: ['홈거리km', '홈거리'] },
-  { field: 'lat', names: ['위도'], required: true },
-  { field: 'lng', names: ['경도'], required: true },
-  { field: 'photo', names: ['사진위치'] },
+  { at: 0, field: 'eupmyeon', names: ['읍면'], required: true },
+  { at: 1, field: 'seq', names: ['답사순서'], required: true },
+  { at: 2, field: 'priority', names: ['우선'] },
+  { at: 3, field: 'address', names: ['주소(리지번)', '주소'], required: true },
+  { at: 4, field: 'pnu', names: ['pnu'], required: true },
+  { at: 5, field: 'area', names: ['면적㎡', '면적'] },
+  { at: 6, field: 'jimok', names: ['지목'] },
+  { at: 7, field: 'uncult', names: ['미경작판정'] },
+  { at: 8, field: 'team1', names: ['1팀판독'] },
+  { at: 9, field: 'team2', names: ['2팀판독'] },
+  { at: 10, field: 'other_crop', names: ['다른팀작물'] },
+  { at: 11, field: 'home', names: ['가까운비행홈(담당)', '가까운비행홈'] },
+  { at: 12, field: 'home_km', names: ['홈거리km', '홈거리'] },
+  { at: 13, field: 'lat', names: ['위도'], required: true },
+  { at: 14, field: 'lng', names: ['경도'], required: true },
+  { at: 18, field: 'photo', names: ['사진위치'] },
 ];
 const LABELS = { eupmyeon: '읍면', seq: '답사순서', address: '주소(리 지번)', pnu: 'PNU', lat: '위도', lng: '경도' };
 
-const squash = (s) => String(s ?? '').normalize('NFC').replace(/[\s​-‍﻿]/g, '').toLowerCase();
+const squash = (s) => String(s ?? '').normalize('NFC').replace(/[\s\u200B-\u200D\uFEFF]/g, '').toLowerCase();
 const MAX_ERRORS = 20;
 
 const SIGUN = { 44210: '서산시', 44825: '태안군' };
@@ -52,12 +52,17 @@ function numberOf(v) {
   return Number.isFinite(n) ? n : undefined;
 }
 
+// readXlsx의 sheetFilter로도 쓰는 시트 이름 비교(공백 차이 무시).
+export const isSurveySheetName = (name) => squash(name) === squash(SURVEY_SHEET);
+
 // 시트 목록에서 "1차 답사"를 찾아 필지 행으로 바꾼다. errors가 하나라도 있으면 parcels는 비운다:
 // import는 파일에 없는 필지를 목록에서 빼므로, 일부만 읽은 결과를 넘기면 나머지가 지워진 것처럼 된다.
+// missing: 파일에 머리글이 없어 읽지 못한 선택 열의 원본 머리글(SURVEY_HEADERS 순서). 그 열은 모든 필지에서 null로 올라가
+// 서버의 기존 값을 덮으므로 올리기 전에 사용자에게 알려야 한다. 카카오 길찾기·답사 결과·메모는 원래 읽지 않으니 넣지 않는다.
 export function readSurveySheets(sheets) {
-  const sheet = sheets.find((s) => squash(s.name) === squash(SURVEY_SHEET));
+  const sheet = sheets.find((s) => isSurveySheetName(s.name));
   if (!sheet) {
-    return { parcels: [], errors: [`'${SURVEY_SHEET}' 시트를 찾을 수 없습니다. 이 파일의 시트: ${clip(sheets.map((s) => s.name).join(', '), 100) || '(없음)'}`] };
+    return { parcels: [], missing: [], errors: [`'${SURVEY_SHEET}' 시트를 찾을 수 없습니다. 이 파일의 시트: ${clip(sheets.map((s) => s.name).join(', '), 100) || '(없음)'}`] };
   }
   const headerAt = sheet.rows.findIndex((r) => r.some((c) => !isBlank(c)));
   const columns = {};
@@ -68,9 +73,9 @@ export function readSurveySheets(sheets) {
       if (col && columns[col.field] === undefined) columns[col.field] = i;
     });
   }
-  const missing = COLUMNS.filter((c) => c.required && columns[c.field] === undefined).map((c) => LABELS[c.field]);
-  if (missing.length) {
-    return { parcels: [], errors: [`'${SURVEY_SHEET}' 시트에 필수 열이 없습니다: ${missing.join(', ')}. 1행이 머리글이어야 합니다.`] };
+  const missingRequired = COLUMNS.filter((c) => c.required && columns[c.field] === undefined).map((c) => LABELS[c.field]);
+  if (missingRequired.length) {
+    return { parcels: [], missing: [], errors: [`'${SURVEY_SHEET}' 시트에 필수 열이 없습니다: ${missingRequired.join(', ')}. 1행이 머리글이어야 합니다.`] };
   }
 
   const parcels = [];
@@ -132,7 +137,8 @@ export function readSurveySheets(sheets) {
 
   if (errorCount > errors.length) errors.push(`그 밖에 ${errorCount - errors.length}건의 오류가 더 있습니다.`);
   if (!errorCount && parcels.length === 0) errors.push(`'${SURVEY_SHEET}' 시트에 데이터 행이 없습니다.`);
-  return { parcels: errors.length ? [] : parcels, errors };
+  const missing = COLUMNS.filter((c) => !c.required && columns[c.field] === undefined).map((c) => SURVEY_HEADERS[c.at]);
+  return { parcels: errors.length ? [] : parcels, errors, missing };
 }
 
 // 화면과 내려받기가 같이 쓰는 순서: 시군(서산시 → 태안군 → 그 밖) → 읍면(문자 코드순이라 환경에 따라 달라지지 않는다) → 답사순서(없으면 맨 뒤).

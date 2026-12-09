@@ -5,7 +5,7 @@ import { authEpoch, authFailed, isContractor, signedIn } from './session.js';
 import { fitToPlaces } from './map-ui.js';
 import { flushRemote, reloadPlaces, remoteChangedWhileImporting, setRemoteChangedWhileImporting } from './sync.js';
 import { confirmDiscardDraft, draftDirty } from './missions-ui.js';
-import { dropSurveyFiles, surveyTabOpen } from './survey-ui.js';
+import { dropSurveyFiles, showTab, surveyTabOpen } from './survey-ui.js';
 // csv.js는 다른 담당이 함수를 더해 가는 파일이라 이름공간으로 가져온다.
 // 아직 없는 이름(nearDuplicates 등)을 이름으로 가져오면 모듈 전체가 안 열리므로, 쓸 때 있는지 보고 쓴다.
 import * as csv from './csv.js';
@@ -241,6 +241,8 @@ function startImport(fileList) {
     state.missionDraft = null;
     render();
   }
+  // 답사 탭에서는 .layout이 가려져 있어 가져오기 창이 보이지 않는다. 파일을 고른 뒤(취소하면 그대로) 홈 포인트로 돌아온다.
+  showTab('home');
   state.importFiles = files;
   state.importSkipped = all.filter((f) => !isCsvFile(f)).map((f) => ({ name: f.name, reason: 'CSV 파일이 아닙니다' }));
   state.importResults = null;

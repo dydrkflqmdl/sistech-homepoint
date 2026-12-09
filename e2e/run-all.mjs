@@ -40,6 +40,7 @@ const scripts = [
   'ux-survey',
   // 답사 탭의 여러 사람 충돌·목록 다시 받기·올리기 확인·끌어다 놓기·본인 권한 켜고 끄기
   'ux-survey-sync',
+  'ux-survey-header',
 ];
 for (const f of fs.readdirSync(RESULTS)) if (f.startsWith('rpc-')) fs.rmSync(path.join(RESULTS, f));
 const rows = [];

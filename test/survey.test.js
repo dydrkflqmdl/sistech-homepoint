@@ -8,6 +8,7 @@ import {
   SURVEY_RESULTS,
   SURVEY_SHEET,
   groupByEupmyeon,
+  isSurveySheetName,
   readSurveySheets,
   sigunOf,
   surveyExportRows,
@@ -431,4 +432,53 @@ test('groupByEupmyeon: sigun이 없으면 PNU로 가리고, 시군을 모르는 
   const groups = groupByEupmyeon([mk('마바면', '9999900000000000000', 1), mk('다라읍', '4482500000000000000', 2), mk('가나면', '4421000000000000000', null), mk('가나면', '4421000000000000001', 1)]);
   assert.deepEqual(groups.map((g) => [g.sigun, g.eupmyeon]), [['서산시', '가나면'], ['태안군', '다라읍'], ['', '마바면']]);
   assert.deepEqual(groups[0].parcels.map((p) => p.seq), [1, null]); // 순서 없는 필지는 뒤
+});
+
+// ---------- 시트 이름·못 찾은 선택 열 ----------
+
+test('isSurveySheetName: readSurveySheets가 시트를 찾는 비교와 같다(공백·대소문자 차이 무시)', () => {
+  assert.equal(isSurveySheetName('1차 답사'), true);
+  assert.equal(isSurveySheetName(' 1차답사 '), true);
+  assert.equal(isSurveySheetName('1차\u00A0답사'), true);
+  assert.equal(isSurveySheetName('2차 답사'), false);
+  assert.equal(isSurveySheetName('가나면 전체'), false);
+  assert.equal(isSurveySheetName(undefined), false);
+});
+
+test('sheetFilter로 "1차 답사"만 읽어도 readSurveySheets 결과가 같다', async () => {
+  const bytes = openpyxlFile();
+  const filtered = await readXlsx(bytes, { sheetFilter: isSurveySheetName });
+  assert.deepEqual(filtered.map((s) => s.name), ['1차 답사']);
+  assert.deepEqual(readSurveySheets(filtered), await read(bytes));
+});
+
+test('missing: 머리글이 있는 파일은 빈 배열', async () => {
+  const { missing, errors } = await read(openpyxlFile());
+  assert.deepEqual(errors, []);
+  assert.deepEqual(missing, []);
+});
+
+test('missing: 못 찾은 선택 열의 원본 머리글을 SURVEY_HEADERS 순서로 알린다(길찾기·결과·메모는 넣지 않는다)', () => {
+  const drop = new Set(['사진 위치', '우선', '홈 거리km', '카카오 길찾기', '답사 결과', '메모']);
+  const keep = ORIGINAL_HEADERS.map((h, i) => [h, i]).filter(([h]) => !drop.has(h));
+  const row = parcelRow(0);
+  const { parcels, errors, missing } = readSurveySheets(withSheet([keep.map(([h]) => h), keep.map(([, i]) => row[i])]));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(missing, ['우선', '홈 거리km', '사진 위치']);
+  assert.deepEqual([parcels[0].priority, parcels[0].home_km, parcels[0].photo], [null, null, null]); // 못 찾은 열은 null로 올라간다
+});
+
+test('missing: 필수 열이 없으면 지금처럼 errors로 거절하고, 시트가 없어도 missing은 빈 배열', () => {
+  const noPnu = readSurveySheets(withSheet([ORIGINAL_HEADERS.filter((h) => h !== 'PNU' && h !== '지목'), []]));
+  assert.deepEqual(noPnu.parcels, []);
+  assert.match(noPnu.errors[0], /필수 열이 없습니다: PNU/);
+  assert.deepEqual(noPnu.missing, []);
+  assert.deepEqual(readSurveySheets([]).missing, []);
+});
+
+test('missing: 별칭 머리글(주소·면적·홈 거리)은 찾은 것으로 본다', () => {
+  const rows = [['읍면', '답사순서', '주소', 'PNU', '면적', '홈거리', '위도', '경도'], ['가나면', 1, '가가리 1', '4421000000000000001', 10, 2, 36.5, 126.5]];
+  const { errors, missing } = readSurveySheets(withSheet(rows));
+  assert.deepEqual(errors, []);
+  assert.deepEqual(missing, ['우선', '지목', '미경작 판정', '1팀 판독', '2팀 판독', '다른 팀 작물', '가까운 비행 홈(담당)', '사진 위치']);
 });

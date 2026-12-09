@@ -5,7 +5,7 @@ import { hooks } from './state.js';
 import { authEpoch, authFailed, currentUser, setLoggingOut } from './session.js';
 import { saveAllMemos } from './memo-ui.js';
 import { confirmDiscardDraft } from './missions-ui.js';
-import { refreshSurveyAccess } from './survey-ui.js';
+import { refreshSurveyAccess, showTab } from './survey-ui.js';
 import * as loginId from './login-id.js';
 import * as api from './api.js';
 
@@ -127,6 +127,7 @@ function passwordField({ id, name, autocomplete, value, placeholder, shown, disa
 // 창을 열고 목록을 받는다. 이미 열려 있으면 목록만 새로 받는다.
 function openAccounts() {
   if (!currentUser?.admin) return;
+  showTab('home'); // 답사 탭에서는 창이 든 .layout이 가려져 있다
   accounts.open = true;
   renderAccounts();
   $('.panel').scrollTo({ top: 0, behavior: 'smooth' });
