@@ -2643,16 +2643,40 @@ body.dragging .drop-overlay {
   overflow: hidden;
 }
 
+/* 읍면 묶음 머리: 홈 포인트 시군 머리(.list .group-head)와 같은 단추·.chevron. 펼쳤을 때만 아래에 줄을 긋는다. */
 .survey-group-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 10px;
   margin: 0;
-  padding: 12px 14px;
-  border-bottom: 1px solid var(--line);
   font-size: 14px;
   font-weight: 600;
+}
+
+.survey-group-head .group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  padding: 12px 14px;
+  border: 0;
+  background: var(--surface);
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  text-align: left;
+  cursor: pointer;
+}
+
+.survey-group-head .group-head[aria-expanded='true'] {
+  border-bottom: 1px solid var(--line);
+}
+
+.survey-group-head .group-head:hover {
+  background: #f7f7f5;
+}
+
+.survey-items[hidden] {
+  display: none;
 }
 
 .survey-items {
@@ -2749,13 +2773,8 @@ body.dragging .drop-overlay {
   display: none;
 }
 
-.survey-controls {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  gap: 8px;
-}
-
 .survey-result {
+  width: 100%;
   min-width: 0;
   min-height: 44px;
   padding: 0 10px;
@@ -2774,8 +2793,41 @@ body.dragging .drop-overlay {
   gap: 8px;
 }
 
-.survey-route[hidden] {
+/* 답사 줄의 길찾기: 앱 이름 없이 아이콘 4개를 한 줄로(390px에서도 한 칸 70px대, 높이 48px) */
+.route-actions.icons {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+/* 목록 위에 한 번만 보이는 PC 안내 */
+.survey-phone-note {
+  margin: 0;
+}
+
+.survey-phone-note[hidden] {
   display: none;
+}
+
+/* 접힌 묶음 머리에서도 보이는 "저장 안 됨 n" */
+.group-unsaved {
+  flex: none;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.group-unsaved:empty {
+  display: none;
+}
+
+.route-app.icon-only {
+  min-height: 48px;
+  padding: 0;
+}
+
+.route-app.icon-only .route-icon {
+  width: 32px;
+  height: 32px;
+  border-radius: 8px;
 }
 
 .survey-memo {

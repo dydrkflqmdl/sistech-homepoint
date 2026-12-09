@@ -64,7 +64,8 @@ function helpLine({ appId, platform, url, rerender }) {
 
 // 길찾기 묶음(단추 4개 + PC 안내 한 줄)을 만든다. p는 { id, name, lat, lng }(id는 안내가 어느 묶음 것인지 가르는 값, 화면마다 겹치지 않게).
 // 기본은 홈 포인트 상세 카드용이다. 다른 화면(답사 탭)은 rerender(안내가 뜨고 질 때 그 묶음을 다시 그림)와 안내 글 id(noteId)를 넘긴다.
-export function routeActions(p, { rerender = () => hooks.renderKeepingInput?.(), noteId = 'route-note' } = {}) {
+// iconOnly(답사 탭): 앱 이름 글자 없이 아이콘만 한 줄로 보인다. 이름은 aria-label·title이 맡고(묶음 이름은 "주소 길찾기"), PC 안내 글은 sr-only, 아이콘 이미지는 줄이 많아 loading=lazy다.
+export function routeActions(p, { rerender = () => hooks.renderKeepingInput?.(), noteId = 'route-note', iconOnly = false } = {}) {
   const place = { id: p.id, name: p.name, lat: p.lat, lng: p.lng };
   const platform = platformOf();
   if (!preloaded && !needsPhone('kakaonavi', platform)) {
@@ -72,25 +73,29 @@ export function routeActions(p, { rerender = () => hooks.renderKeepingInput?.(),
     preloadKakaoNavi();
   }
   const anyPhoneOnly = ROUTE_APPS.some((app) => needsPhone(app.id, platform));
-  const apps = ROUTE_APPS.map((app) =>
-    h(
+  const apps = ROUTE_APPS.map((app) => {
+    const phoneOnly = needsPhone(app.id, platform);
+    return h(
       'button',
       {
         type: 'button',
-        class: 'btn route-app',
+        class: iconOnly ? 'btn route-app icon-only' : 'btn route-app',
         'data-app': app.id,
-        disabled: needsPhone(app.id, platform),
-        'aria-describedby': needsPhone(app.id, platform) ? noteId : null,
+        disabled: phoneOnly,
+        'aria-describedby': phoneOnly ? noteId : null,
+        'aria-label': iconOnly ? app.label : null,
+        title: iconOnly ? (phoneOnly ? `${app.label}: 휴대폰에서만 열 수 있습니다` : app.label) : null,
         onclick: () => choose(app.id, place, rerender),
       },
       // 앱 이름 글자가 단추 이름이므로 아이콘은 꾸밈(alt="")이다.
-      h('img', { class: 'route-icon', src: app.icon, alt: '', width: 24, height: 24, decoding: 'async' }),
-      app.label,
-    ),
-  );
+      h('img', { class: 'route-icon', src: app.icon, alt: '', width: iconOnly ? 32 : 24, height: iconOnly ? 32 : 24, decoding: 'async', loading: iconOnly ? 'lazy' : null }),
+      !iconOnly && app.label,
+    );
+  });
   return [
-    h('div', { class: 'route-actions', role: 'group', 'aria-label': '길찾기' }, apps),
-    anyPhoneOnly && h('p', { id: noteId, class: 'route-note' }, '카카오내비·티맵은 휴대폰에서만 열 수 있습니다.'),
+    h('div', { class: iconOnly ? 'route-actions icons' : 'route-actions', role: 'group', 'aria-label': iconOnly ? `${p.name} 길찾기` : '길찾기' }, apps),
+    // iconOnly(줄이 많은 화면)는 안내를 줄마다 보이지 않고 화면 읽기용으로만 두며, 눈에 보이는 안내 한 줄은 그 화면이 따로 둔다.
+    anyPhoneOnly && h('p', { id: noteId, class: iconOnly ? 'route-note sr-only' : 'route-note' }, '카카오내비·티맵은 휴대폰에서만 열 수 있습니다.'),
     routeHelp?.placeId === place.id && helpLine(routeHelp),
   ];
 }

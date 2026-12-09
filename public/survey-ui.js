@@ -1,5 +1,5 @@
 // 답사 탭: 답사 권한이 있는 계정(my_survey)에게만 머리글 아래에 탭 띠("홈 포인트" | "답사")를 보이고,
-// 답사 탭에서 필지 목록(읍면별·답사순서), 엑셀 올리기·내려받기, 답사 결과·메모 저장, 길찾기를 다룬다.
+// 답사 탭에서 필지 목록(읍면별 접고 펼치기·답사순서), 엑셀 올리기·내려받기, 답사 결과·메모 저장, 길찾기 아이콘을 다룬다.
 // 홈 포인트 화면(.layout)은 지우지 않고 가려 두기만 해서(.app.survey-open) 돌아오면 목록·스크롤·지도가 그대로다.
 // 답사 탭도 홈 포인트처럼 자기 지도와 목록을 가진 독립 화면이다(휴대폰: 위 지도·아래 목록·가운데 높이 조절 바, 넓은 화면: 왼쪽 목록·오른쪽 지도).
 // 지도·높이 조절 바는 홈 포인트와 같은 부품(map-ui.js createMapView, sheet-ui.js attachSheet)이고, 지도에는 답사 필지만 나온다.
@@ -10,6 +10,7 @@ import { $, fill, h, toast } from './dom.js';
 import { authEpoch, authFailed, signedIn } from './session.js';
 import * as api from './api.js';
 import { routeActions } from './directions-ui.js';
+import { ROUTE_APPS, needsPhone, platformOf } from './directions.js';
 import { createMapView, pinHtml } from './map-ui.js';
 import { attachSheet } from './sheet-ui.js';
 import { hooks } from './state.js';
@@ -30,9 +31,8 @@ const fresh = () => ({
   busy: null, // 'import' | 'export'
   notice: null, // 올리기 결과 한 줄
   errors: [], // 올리지 못한 까닭(파일 오류·서버 거절)
-  routes: new Set(), // 길찾기 단추를 펼쳐 둔 필지 id
+  openGroups: new Set(), // 펼친 읍면 묶음 키(처음·로그아웃·계정 바뀜에는 모두 접힘). 홈 포인트의 state.openGroups와는 따로다
   selectedId: null, // 지도·목록에서 고른 필지 id
-  autoRoute: null, // 고르면서 길찾기를 펼친 필지 id(다른 필지를 고르면 접는다. 사람이 직접 펼친 것은 두지 않는다)
   fitted: false, // 목록을 처음 받은 뒤 지도를 모든 필지에 맞췄는지
   needFit: false, // 탭이 닫혀 있어 맞추지 못한 것 — 다시 열 때 맞춘다
 });
@@ -44,8 +44,8 @@ let S = fresh();
 const drafts = new Map();
 const FIELDS = ['result', 'memo'];
 const normField = (f, v) => (f === 'result' ? v || null : v ?? '');
-const rows = new Map(); // id → { p, status, select, memo, routeBtn, routeBox }
-let groups = []; // [{ count(요소), parcels }]
+const rows = new Map(); // id → { p, status, select, memo, routeBox, head, li }
+let groups = []; // [{ key, head(단추), ul, count(요소), parcels }]
 
 const view = $('#survey-view');
 const tabsBar = $('#tabs');
@@ -80,12 +80,16 @@ const legend = h(
   LEGEND.map(([key, text, color]) => h('span', { class: 'survey-legend-item', 'data-key': key }, h('i', { class: 'survey-swatch', 'aria-hidden': 'true', style: `background:${color}` }), text)),
 );
 
+// PC에서 카카오내비·티맵을 못 연다는 안내는 줄마다 되풀이하지 않고 목록 위에 한 번만 보인다(줄마다의 글은 화면 읽기용으로만 남는다). 휴대폰에서는 없다.
+const phoneNote = h('p', { class: 'route-note survey-phone-note', id: 'survey-phone-note', hidden: !ROUTE_APPS.some((a) => needsPhone(a.id, platformOf())) }, '카카오내비·티맵은 휴대폰에서만 열 수 있습니다.');
+
 // 휴대폰은 위 지도·아래 목록·가운데 높이 조절 바, 넓은 화면은 왼쪽 목록·오른쪽 지도(styles.css .survey-view). 홈 포인트의 .layout과 같은 구조다.
 const panel = h(
   'div',
   { class: 'survey-panel', id: 'survey-panel' },
   h('div', { class: 'card survey-toolbar' }, h('div', { class: 'button-row survey-buttons' }, uploadBtn, downloadBtn, reloadBtn), fileInput, summary, noticeBox, errorBox),
   legend,
+  phoneNote,
   statusBox,
   emptyBox,
   listBox,
@@ -262,9 +266,7 @@ async function loadSurvey({ silent = false, announce = false, refit = false } = 
     S.loaded = true;
     S.error = null;
     const dropped = mergeDrafts(parcels, started);
-    const keep = captureView();
     renderAll();
-    restoreView(keep);
     // 처음 받았거나(또는 올린 뒤) 모든 필지가 보이게 지도를 맞춘다. 그 뒤 새로고침은 지도를 움직이지 않는다.
     if (!S.fitted || refit) {
       S.fitted = true;
@@ -310,21 +312,20 @@ function mergeDrafts(parcels, started) {
   return dropped;
 }
 
-// 다시 그리기 전후로 초점(칸·커서)과 스크롤을 지켜 준다: 한글을 치던 칸이 사라지지 않게.
+// 다시 그리기 전후로 초점(칸·커서)과 스크롤을 지켜 준다: 한글을 치던 칸, 읍면 머리·줄 머리가 사라지지 않게.
+// kind: 'memo' | 'select' | 'head'(줄 머리, id) | 'group'(읍면 머리, key)
 function captureView() {
   const active = document.activeElement;
-  const hit = [...rows].find(([, r]) => r.memo === active || r.select === active);
-  return {
-    scroll: panel.scrollTop,
-    id: hit?.[0] ?? null,
-    kind: hit && hit[1].memo === active ? 'memo' : 'select',
-    start: active?.selectionStart ?? null,
-    end: active?.selectionEnd ?? null,
-  };
+  const view = { scroll: panel.scrollTop, id: null, key: null, kind: null, start: active?.selectionStart ?? null, end: active?.selectionEnd ?? null };
+  const g = groups.find((x) => x.head === active);
+  if (g) return { ...view, kind: 'group', key: g.key };
+  const hit = [...rows].find(([, r]) => r.memo === active || r.select === active || r.head === active);
+  if (hit) return { ...view, id: hit[0], kind: hit[1].memo === active ? 'memo' : hit[1].select === active ? 'select' : 'head' };
+  return view;
 }
-function restoreView({ scroll, id, kind, start, end }) {
+function restoreView({ scroll, id, key, kind, start, end }) {
   panel.scrollTop = scroll;
-  const el = id === null ? null : rows.get(id)?.[kind];
+  const el = kind === 'group' ? groups.find((g) => g.key === key)?.head : kind ? rows.get(id)?.[kind] : null;
   if (!el) return;
   el.focus({ preventScroll: true });
   if (kind === 'memo' && start !== null) el.setSelectionRange(start, end ?? start);
@@ -352,10 +353,12 @@ const timeText = (iso) => {
 };
 
 function renderAll() {
+  const keep = captureView();
   renderToolbar();
   renderStatus();
   renderList();
   renderMap();
+  restoreView(keep);
 }
 
 function renderToolbar() {
@@ -400,40 +403,76 @@ function renderList() {
   rows.clear();
   groups = [];
   // 목록에서 빠진 필지를 고른 채로 두지 않는다.
-  if (S.selectedId !== null && !S.parcels.some((p) => p.id === S.selectedId)) {
-    S.selectedId = null;
-    S.autoRoute = null;
-  }
+  if (S.selectedId !== null && !S.parcels.some((p) => p.id === S.selectedId)) S.selectedId = null;
+  const byGroup = groupByEupmyeon(S.parcels);
+  // 없어진 읍면은 펼침 기억에서 뺀다.
+  const keys = new Set(byGroup.map(groupKey));
+  for (const k of S.openGroups) if (!keys.has(k)) S.openGroups.delete(k);
   fill(
     listBox,
-    groupByEupmyeon(S.parcels).map((g, i) => {
+    byGroup.map((g, i) => {
+      const key = groupKey(g);
       const count = h('span', { class: 'group-count' });
-      groups.push({ count, parcels: g.parcels });
-      return h(
-        'section',
-        { class: 'survey-group', 'aria-labelledby': `survey-group-${i}` },
-        h('h2', { class: 'survey-group-head', id: `survey-group-${i}` }, h('span', { class: 'group-name' }, [g.sigun, g.eupmyeon].filter(Boolean).join(' ')), count),
-        h('ul', { class: 'survey-items' }, g.parcels.map(rowNode)),
+      const unsaved = h('span', { class: 'group-unsaved' });
+      // 홈 포인트 시군 묶음과 같은 마크업(button.group-head·aria-expanded·aria-controls·.chevron)이다.
+      // 접어도 줄(DOM)은 지우지 않고 숨기기만 한다: 적던 글(draft)·초점·저장 흐름이 줄 요소를 쓰기 때문이다.
+      const head = h(
+        'button',
+        { type: 'button', class: 'group-head', 'aria-expanded': 'false', 'aria-controls': `survey-items-${i}`, title: '펼치기/접기', onclick: () => toggleGroup(key) },
+        h('span', { class: 'group-name' }, [g.sigun, g.eupmyeon].filter(Boolean).join(' ')),
+        count,
+        unsaved,
+        h('span', { class: 'chevron', 'aria-hidden': 'true' }, '▸'),
       );
+      const ul = h('ul', { class: 'survey-items', id: `survey-items-${i}` }, g.parcels.map(rowNode));
+      const entry = { key, head, ul, count, unsaved, parcels: g.parcels };
+      groups.push(entry);
+      // 저장에 실패했거나 충돌한 줄이 든 묶음은 접혀 있으면 안내가 안 보이므로 펼친다.
+      if (g.parcels.some((p) => needsLook(p.id))) S.openGroups.add(key);
+      applyOpen(entry);
+      return h('section', { class: 'survey-group', 'aria-labelledby': `survey-group-${i}` }, h('h2', { class: 'survey-group-head', id: `survey-group-${i}` }, head), ul);
     }),
   );
   syncCounts();
-  for (const id of [...S.routes]) if (rows.has(id)) renderRoute(id);
-  else S.routes.delete(id);
+}
+
+const groupKey = (g) => `${g.sigun}|${g.eupmyeon}`;
+function applyOpen(g) {
+  const open = S.openGroups.has(g.key);
+  g.head.setAttribute('aria-expanded', String(open));
+  g.ul.hidden = !open;
+}
+function toggleGroup(key) {
+  if (!S.openGroups.delete(key)) S.openGroups.add(key);
+  applyOpen(groups.find((g) => g.key === key));
+}
+// 필지가 든 읍면 묶음을 펼친다(핀으로 고를 때). 이미 펼쳐 있으면 그대로.
+function openGroupOf(id) {
+  const g = groups.find((x) => x.parcels.some((p) => p.id === id));
+  if (g && !S.openGroups.has(g.key)) {
+    S.openGroups.add(g.key);
+    applyOpen(g);
+  }
 }
 
 // 읍면 머리글의 "필지 12 · 결과 3/12"와 맨 위 요약.
+// 저장하지 못한 글(입력 중·저장 중·실패·충돌)이 있는 묶음은 머리에 "저장 안 됨 n"을 보인다(접혀 있어도 알 수 있게. 머리 글자라 화면 읽기에도 읽힌다).
 function syncCounts() {
-  for (const g of groups) g.count.textContent = `필지 ${g.parcels.length} · 결과 ${countDone(g.parcels)}/${g.parcels.length}`;
+  for (const g of groups) {
+    g.count.textContent = `필지 ${g.parcels.length} · 결과 ${countDone(g.parcels)}/${g.parcels.length}`;
+    const n = g.parcels.filter((p) => { const st = drafts.get(p.id)?.status; return st && st !== 'saved'; }).length;
+    g.unsaved.textContent = n > 0 ? `저장 안 됨 ${n}` : '';
+  }
   renderToolbar();
 }
+// 사람이 봐야 하는 줄: 저장 실패·충돌.
+const needsLook = (id) => ['error', 'conflict'].includes(drafts.get(id)?.status);
 
 function rowNode(p) {
   const r = { p, done: !!resultOf(p) };
   const label = addressOf(p);
   r.status = h('p', { class: 'survey-status' });
-  r.routeBox = h('div', { class: 'survey-route', id: `survey-route-${p.id}`, hidden: true });
-  r.routeBtn = h('button', { type: 'button', class: 'btn survey-route-button', 'aria-expanded': 'false', 'aria-controls': `survey-route-${p.id}`, 'aria-label': `${label} 길찾기`, onclick: () => toggleRoute(p.id) }, '길찾기');
+  r.routeBox = h('div', { class: 'survey-route', id: `survey-route-${p.id}` });
   r.select = h(
     'select',
     { class: 'survey-result', 'aria-label': `${label} 답사 결과`, onchange: (e) => edit(p.id, { result: e.target.value || null }, { now: true }) },
@@ -454,6 +493,7 @@ function rowNode(p) {
   r.memo.value = (d0 ? d0.memo : p.memo) ?? '';
   rows.set(p.id, r);
   syncRow(p.id);
+  renderRoute(p.id);
   const selected = p.id === S.selectedId;
   // 줄 머리(순서·주소·우선)가 고르기 단추다: 누르면 지도가 이 필지로 옮겨 가고 줄이 강조된다. 결과·메모 칸은 단추 밖에 있어 눌러도 다시 고르지 않는다.
   r.head = h(
@@ -474,8 +514,8 @@ function rowNode(p) {
       p.area != null && h('span', {}, `면적 ${number(p.area)}㎡`),
       p.jimok && h('span', {}, `지목 ${p.jimok}`),
     ),
-    h('div', { class: 'survey-controls' }, r.routeBtn, r.select),
     r.routeBox,
+    r.select,
     r.memo,
     r.status,
   );
@@ -484,7 +524,7 @@ function rowNode(p) {
 
 // ── 고르기: 목록 줄 ↔ 지도 핀 ─────────────────────────────
 
-// 고르기를 푼다: 줄 강조·핀 선택이 사라지고, 고르면서 자동으로 펼친 길찾기는 접힌다.
+// 고르기를 푼다: 줄 강조·핀 선택이 사라진다. 고르면서 펼친 읍면 묶음은 그대로 둔다.
 function clearSelection() {
   const id = S.selectedId;
   if (id === null) return;
@@ -492,11 +532,6 @@ function clearSelection() {
   const r = rows.get(id);
   r?.li.classList.remove('selected');
   r?.head.setAttribute('aria-current', 'false');
-  if (S.autoRoute === id) {
-    S.autoRoute = null;
-    S.routes.delete(id);
-    if (r) renderRoute(id);
-  }
   renderMap();
 }
 
@@ -525,24 +560,13 @@ function revealRow(id) {
   panel.scrollTop += li.getBoundingClientRect().top - panel.getBoundingClientRect().top - REVEAL_GAP;
 }
 
-// 필지를 고른다. 줄이 강조되고 길찾기가 펼쳐지며, 지도에서 고른 핀이 커진다. pan: 지도를 그 필지로 옮김, focus: 초점을 그 줄로.
+// 필지를 고른다. 줄이 강조되고(접힌 읍면이면 펼치고), 지도에서 고른 핀이 커진다. pan: 지도를 그 필지로 옮김, focus: 초점을 그 줄로.
 function selectParcel(id, { pan = false, focus = false } = {}) {
   const r = rows.get(id);
   if (!r) return;
   const prev = S.selectedId;
   S.selectedId = id;
-  // 앞서 고르면서 펼친 길찾기는 접는다(사람이 직접 펼친 것은 그대로).
-  const before = S.autoRoute;
-  if (before !== null && before !== id) {
-    S.routes.delete(before);
-    S.autoRoute = null;
-    if (rows.has(before)) renderRoute(before);
-  }
-  if (!S.routes.has(id)) {
-    S.routes.add(id);
-    S.autoRoute = id;
-    renderRoute(id);
-  }
+  openGroupOf(id);
   if (prev !== id) {
     const old = prev === null ? null : rows.get(prev);
     old?.li.classList.remove('selected');
@@ -595,6 +619,7 @@ function syncRow(id) {
   } else {
     fill(r.status, d?.status === 'saved' && h('span', { class: 'survey-saved' }, '✓ 저장됨'), who && h('span', { class: 'survey-who' }, who));
   }
+  if (needsLook(id)) openGroupOf(id); // 접힌 묶음 안이면 펼친다(스크롤·초점은 옮기지 않는다)
   syncCounts();
   // 결과를 적었는지가 바뀌면 핀 색이 바뀐다.
   const done = !!resultOf(p);
@@ -606,20 +631,11 @@ function syncRow(id) {
 
 // ── 길찾기 ────────────────────────────────────────────
 
-function toggleRoute(id) {
-  if (S.autoRoute === id) S.autoRoute = null; // 사람이 직접 만진 줄은 다른 필지를 골라도 그대로 둔다
-  if (!S.routes.delete(id)) S.routes.add(id);
-  renderRoute(id);
-}
-
-// 목적지는 파일의 위도·경도 그대로(주소 변환 없음). 앱 고르기·열기는 홈 포인트 탭과 같은 directions-ui.js가 한다.
+// 목적지는 파일의 위도·경도 그대로(주소 변환 없음). 앱 고르기·열기는 홈 포인트 탭과 같은 directions-ui.js가 하고, 여기서는 이름 없이 아이콘 4개만 늘 보인다.
 function renderRoute(id) {
   const r = rows.get(id);
   if (!r) return;
-  const open = S.routes.has(id);
-  r.routeBtn.setAttribute('aria-expanded', String(open));
-  r.routeBox.hidden = !open;
-  fill(r.routeBox, open && routeActions({ id: `survey-${id}`, name: addressOf(r.p), lat: r.p.lat, lng: r.p.lng }, { rerender: () => renderRoute(id), noteId: `survey-route-note-${id}` }));
+  fill(r.routeBox, routeActions({ id: `survey-${id}`, name: addressOf(r.p), lat: r.p.lat, lng: r.p.lng }, { rerender: () => renderRoute(id), noteId: `survey-route-note-${id}`, iconOnly: true }));
 }
 
 // ── 결과·메모 저장 ──────────────────────────────────────
@@ -797,6 +813,7 @@ export function retryFailedSurvey() {
 async function settle() {
   await saveAllSurvey();
   if (!blocking()) return true;
+  for (const [id, d] of drafts) if (d.status !== 'saved' && !d.gone) openGroupOf(id);
   toast('저장하지 못한 답사 결과가 있습니다. 먼저 [다시 저장]하거나 충돌을 해결해 주세요.');
   return false;
 }

@@ -43,6 +43,8 @@ const openSurvey = async (opts) => {
   await b.waitFor(`!document.querySelector('#tabs').hidden`, 4000);
   await ev(`document.querySelector('#tab-survey').click()`);
   await b.waitFor(`document.querySelectorAll('#survey-list .survey-row').length === ${opts.survey.length}`, 4000);
+  // 읍면 묶음은 처음에 접혀 있다. 줄의 크기·초점을 보는 점검이 많아 모두 펼쳐 둔다(접기 자체는 ux-survey-fold).
+  await ev(`document.querySelectorAll('#survey-list .group-head[aria-expanded=false]').forEach((e) => e.click())`);
 };
 const writeSheet = (name, parcels) => {
   const file = path.join(RESULTS, name);
