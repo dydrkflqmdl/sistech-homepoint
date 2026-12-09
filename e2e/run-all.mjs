@@ -43,6 +43,8 @@ const scripts = [
   'ux-survey-header',
   // 답사 탭의 지도 화면(자기 지도 + 목록 + 높이 조절 바, 목록↔지도 고르기, 핀 색)
   'ux-survey-map',
+  // 답사 탭 읍면 묶음 접기(홈 시군 묶음과 같은 부품)·필지 칸 순서(길찾기 아이콘 4개 → 결과 → 메모)
+  'ux-survey-fold',
 ];
 for (const f of fs.readdirSync(RESULTS)) if (f.startsWith('rpc-')) fs.rmSync(path.join(RESULTS, f));
 const rows = [];

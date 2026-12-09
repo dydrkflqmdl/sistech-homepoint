@@ -84,9 +84,14 @@ check('읍면별 머리글(시군 읍면, 필지 수, 결과 n/전체): 서산�
   JSON.stringify(v.groups.map((g) => [g.head, g.count])) === JSON.stringify([['서산시 가나면', '필지 2 · 결과 0/2'], ['서산시 마바면', '필지 2 · 결과 0/2'], ['태안군 다라면', '필지 1 · 결과 1/1']]), v.groups.map((g) => [g.head, g.count]));
 check('머리글 아래는 답사순서대로(가나면: 1번이 2번보다 위)', JSON.stringify(v.groups[0].seqs) === '["1","2"]' && v.groups[0].addresses[0] === '가나면 가짜리 1-1' && v.groups[0].addresses[1] === '가나면 가짜리 2-2', v.groups[0]);
 check('list_survey는 탭을 연 뒤 한 번', (await calls('list_survey')).length === 1);
-const row1 = await ev(`(() => { const li = document.querySelector('#survey-list .survey-row'); return { priority: li.querySelector('.survey-priority')?.textContent, meta: li.querySelector('.survey-meta').textContent, select: li.querySelector('select').value, options: [...li.querySelectorAll('select option')].map(o => o.textContent), route: li.querySelector('.survey-route-button').textContent }; })()`);
-check('줄: 우선 배지, 다른 팀 작물·면적(천 단위 쉼표)·지목, 결과 선택(없음 + 5개), [길찾기]',
-  row1.priority === '우선 A' && row1.meta === '다른 팀 작물 보리면적 12,345.5㎡지목 전' && row1.select === '' && row1.options.join() === '결과 없음,마늘,양파,미경작,기타 작물,확인 불가' && row1.route === '길찾기', row1);
+// 읍면 묶음은 홈 포인트 시군처럼 처음에 모두 접혀 있다(접기·펼치기 자세한 점검은 ux-survey-fold). 이 시험의 나머지는 줄이 보여야 하므로 모두 펼친다.
+check('읍면 묶음은 처음에 모두 접힘(aria-expanded=false, 줄 숨김)', await ev(`[...document.querySelectorAll('#survey-list .survey-group')].every(g => g.querySelector('.group-head').getAttribute('aria-expanded') === 'false' && g.querySelector('.survey-items').hidden)`));
+const expandAll = () => ev(`document.querySelectorAll('#survey-list .group-head[aria-expanded=false]').forEach(e => e.click())`);
+await expandAll();
+const row1 = await ev(`(() => { const li = document.querySelector('#survey-list .survey-row'); return { priority: li.querySelector('.survey-priority')?.textContent, meta: li.querySelector('.survey-meta').textContent, select: li.querySelector('select').value, options: [...li.querySelectorAll('select option')].map(o => o.textContent), routeApps: [...li.querySelectorAll('.survey-route .route-app')].map(x => x.dataset.app + ':' + x.getAttribute('aria-label') + ':' + x.textContent), oldBtn: !!li.querySelector('.survey-route-button') }; })()`);
+check('줄: 우선 배지, 다른 팀 작물·면적(천 단위 쉼표)·지목, 결과 선택(없음 + 5개), 길찾기 아이콘 4개([길찾기] 단추 없음)',
+  row1.priority === '우선 A' && row1.meta === '다른 팀 작물 보리면적 12,345.5㎡지목 전' && row1.select === '' && row1.options.join() === '결과 없음,마늘,양파,미경작,기타 작물,확인 불가'
+    && row1.routeApps.join() === 'kakaomap:카카오맵:,navermap:네이버지도:,kakaonavi:카카오내비:,tmap:티맵:' && !row1.oldBtn, row1);
 const saved1 = await ev(`(() => { const li = document.querySelector('#survey-list [data-id="3"]'); return { sel: li.querySelector('select').value, memo: li.querySelector('textarea').value, status: li.querySelector('.survey-status').textContent }; })()`);
 check('이미 적힌 결과·메모와 적은 사람·시각(작게)이 보임', saved1.sel === '양파' && saved1.memo === '가짜 메모' && /김가짜 · 12월 9일/.test(saved1.status), saved1);
 const noPri = await ev(`(() => { const li = document.querySelector('#survey-list .survey-row:nth-child(1)'); const lis = [...document.querySelectorAll('#survey-list .survey-row')]; const x = lis.find(e => e.textContent.includes('셋째리 4-4')); return { badge: !!x.querySelector('.survey-priority'), meta: x.querySelector('.survey-meta').textContent }; })()`);
@@ -152,24 +157,19 @@ await ev(`window.dispatchEvent(new Event('online'))`);
 await b.waitFor(`document.querySelector('#survey-list [data-id="${idA}"] .survey-saved')`, 3000);
 check('인터넷이 돌아오면(online) 실패한 저장을 저절로 다시 보냄', (await calls('save_survey')).length === before + 1 && (await calls('save_survey')).at(-1).p_memo === '가짜 메모 셋');
 
-// ── 길찾기 ──
-await ev(`document.querySelector('#survey-list [data-id="${idA}"] .survey-route-button').click()`);
-await sleep(100);
-v = await ev(`(() => { const box = document.querySelector('#survey-route-${idA}'); const btns = [...box.querySelectorAll('.route-app')]; const btn = document.querySelector('#survey-list [data-id="${idA}"] .survey-route-button');
-  return { open: !box.hidden, apps: btns.map(x => x.dataset.app), minH: Math.min(...btns.map(x => x.getBoundingClientRect().height)), expanded: btn.getAttribute('aria-expanded'),
-    inside: btns.every(x => x.getBoundingClientRect().right <= innerWidth && x.getBoundingClientRect().left >= 0), overflowX: document.documentElement.scrollWidth > innerWidth }; })()`);
-check('[길찾기]를 누르면 줄 안에 앱 4개(카카오맵·네이버지도·카카오내비·티맵) 펼침, 44px 이상·화면 안', v.open && v.apps.join() === 'kakaomap,navermap,kakaonavi,tmap' && v.minH >= 44 && v.expanded === 'true' && v.inside && !v.overflowX, v);
+// ── 길찾기: 아이콘 4개가 [길찾기] 없이 늘 보이고, 줄 순서는 아이콘 → 결과 → 메모(자세한 점검은 ux-survey-fold) ──
+await b.waitFor(`[...document.querySelectorAll('#survey-list .route-icon')].every((i) => i.complete)`, 5000).catch(() => {});
+v = await ev(`(() => { const li = document.querySelector('#survey-list [data-id="${idA}"]'); const btns = [...li.querySelectorAll('.survey-route .route-app')]; const rs = btns.map(x => x.getBoundingClientRect());
+  return { apps: btns.map(x => x.dataset.app), sameTop: new Set(rs.map(r => Math.round(r.top))).size === 1, minH: Math.min(...rs.map(r => r.height)), minW: Math.min(...rs.map(r => r.width)), inside: rs.every(r => r.right <= innerWidth && r.left >= 0),
+    overflowX: document.documentElement.scrollWidth > innerWidth, order: [...li.children].map(e => e.className.split(' ')[0] || e.tagName.toLowerCase()).join() }; })()`);
+check('줄 안에 앱 4개(카카오맵·네이버지도·카카오내비·티맵)가 한 줄로 바로 보이고 44px 이상·화면 안', v.apps.join() === 'kakaomap,navermap,kakaonavi,tmap' && v.sameTop && v.minH >= 44 && v.minW >= 44 && v.inside && !v.overflowX, v);
 await ev(`window.__nav = []; window.__e2eGo = (u) => window.__nav.push(u); window.open = (u) => { window.__nav.push(u); return null; }`);
 await ev(`document.querySelector('#survey-route-${idA} [data-app=navermap]').click()`);
 await sleep(100);
 const nav = await ev(`window.__nav`);
 check('앱을 누르면 파일의 위도·경도로 연다(네이버지도: 앱 주소 dlat·dlng 또는 PC 웹 주소 경도,위도)', nav.length === 1 && (/^nmap:\/\/route\/car\?dlat=36\.8&dlng=126\.4&/.test(nav[0]) || /\/directions\/-\/126\.4,36\.8,/.test(nav[0])), nav);
-await ev(`document.querySelector('#survey-list [data-id="${idA}"] .survey-route-button').click()`);
-check('[길찾기]를 다시 누르면 접힘', await ev(`document.querySelector('#survey-route-${idA}').hidden`));
-await ev(`document.querySelector('#survey-list [data-id="${idA}"] .survey-route-button').click()`);
 await ev(`document.querySelector('#toast').textContent = ''`);
 await b.shot('ux-survey-390');
-await ev(`document.querySelector('#survey-list [data-id="${idA}"] .survey-route-button').click()`);
 
 // ── (c) 엑셀 올리기 ──
 const fileParcels = [
@@ -272,6 +272,7 @@ await sleep(100);
 const h0 = await ev(`({ scroll: document.querySelector('.panel').scrollTop, html: document.querySelector('#place-list').outerHTML, sel: document.querySelector('#detail-title')?.firstChild?.textContent ?? null, mapW: Math.round(document.querySelector('#map').getBoundingClientRect().width), mapH: Math.round(document.querySelector('#map').getBoundingClientRect().height), pins: document.querySelectorAll('#map .pin').length })`);
 await ev(`document.querySelector('#tab-survey').click()`);
 await b.waitFor(`document.querySelectorAll('#survey-list .survey-row').length === 5`, 4000);
+await expandAll();
 await ev(`document.querySelector('#survey-panel').scrollTop = 200`);
 await ev(`document.querySelector('#tab-home').click()`);
 await sleep(200);
@@ -295,6 +296,7 @@ check('답사 탭에서 제목(HOME POINT NAVI)을 누르면 홈 포인트로 �
 
 // ── 1280 화면 ──
 await ev(`document.querySelector('#tab-survey').click()`);
+await expandAll();
 await b.setViewport(1280, 800, false);
 await sleep(300);
 v = await ev(`(() => { const view = document.querySelector('#survey-view'); const r = view.getBoundingClientRect(); const row = view.querySelector('.survey-row').getBoundingClientRect(); return { overflowX: document.documentElement.scrollWidth > innerWidth || view.scrollWidth > view.clientWidth, w: Math.round(row.width), left: Math.round(row.left), mapLeft: Math.round(document.querySelector('#survey-map').getBoundingClientRect().left), tabsLeft: Math.round(document.querySelector('#tab-home').getBoundingClientRect().left), viewH: Math.round(r.height), appH: Math.round(document.querySelector('.app').getBoundingClientRect().height) }; })()`);

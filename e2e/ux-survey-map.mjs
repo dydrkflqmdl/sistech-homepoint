@@ -1,6 +1,6 @@
 // 답사 탭의 지도 화면: 홈 포인트와 같은 부품으로 만든 독립 화면(자기 지도 + 목록 + 높이 조절 바).
 //  (a) 답사 지도에는 답사 필지 핀만, 홈 지도에는 답사 필지 핀이 없음  (b) 답사 목록엔 답사 필지만, 홈 목록엔 장소만
-//  (c) 목록 줄 고르기 → 지도 panTo·선택 핀·길찾기 펼침, 핀 클릭·Enter → 목록 줄 선택·스크롤
+//  (c) 목록 줄 고르기 → 지도 panTo·선택 핀(접힌 읍면이면 펼침), 핀 클릭·Enter → 목록 줄 선택·스크롤
 //  (d) 홈↔답사 전환 후 두 지도 중심·레벨, 고른 것, 목록 스크롤이 그대로  (e) 권한 없는 계정은 탭·답사 지도 없음(카카오 지도 하나뿐)
 //  (f) 휴대폰 390×844: 지도 + 높이 조절 바 + 목록, 가로 넘침 없음, 누르는 칸 44px 이상 / 1280: 왼쪽 목록·오른쪽 지도
 //  (g) 핀 색이 우선·결과에 따라 다르고 대비가 충분함, 범례  (h) 답사 탭에서 [CSV 가져오기]·[내보내기] 숨김(☰ 포함)·홈에선 보임, [계정 관리]는 홈으로
@@ -38,7 +38,7 @@ const mapInfo = (m) => ev(`(() => { const m = ${m}; return m ? { c: [m.center.la
 const lastPan = (m) => ev(`(() => { const p = ${m}.__calls.filter((x) => x[0] === 'panTo').at(-1); return p ? [p[1], p[2]] : null; })()`);
 const pins = (root) => ev(`[...document.querySelectorAll('${root} .pin')].map((p) => ({ id: p.dataset.id, label: p.getAttribute('aria-label'), sel: p.classList.contains('selected'), fill: p.querySelector('.pin-shape path')?.getAttribute('fill'), name: p.querySelector('.name-label')?.textContent }))`);
 const row = (id) => `document.querySelector('#survey-list [data-id="${id}"]')`;
-const rowState = (id) => ev(`(() => { const li = ${row(id)}; const panel = document.querySelector('#survey-panel'); return { sel: li.classList.contains('selected'), cur: li.querySelector('.survey-row-head').getAttribute('aria-current'), route: !li.querySelector('.survey-route').hidden, top: Math.round(li.getBoundingClientRect().top - panel.getBoundingClientRect().top), focus: document.activeElement === li.querySelector('.survey-row-head') }; })()`);
+const rowState = (id) => ev(`(() => { const li = ${row(id)}; const panel = document.querySelector('#survey-panel'); return { sel: li.classList.contains('selected'), cur: li.querySelector('.survey-row-head').getAttribute('aria-current'), open: !li.closest('.survey-items').hidden, icons: li.querySelectorAll('.survey-route .route-app').length, top: Math.round(li.getBoundingClientRect().top - panel.getBoundingClientRect().top), focus: document.activeElement === li.querySelector('.survey-row-head') }; })()`);
 const openSurvey = async () => {
   await ev(`document.querySelector('#tab-survey').click()`);
   await b.waitFor(`document.querySelectorAll('#survey-list .survey-row').length === ${N} && document.querySelectorAll('#survey-map .pin').length === ${N}`, 5000);
@@ -123,7 +123,7 @@ let st = await rowState(7);
 let sel = (await pins('#survey-map')).filter((p) => p.sel).map((p) => p.id);
 const pan7 = await lastPan(smap);
 const level = await ev(`${smap}.level`);
-check('(c) 목록 줄(7번)을 고르면 줄이 강조(.selected·aria-current)되고 길찾기가 펼쳐짐', st.sel && st.cur === 'true' && st.route, st);
+check('(c) 접힌 읍면의 목록 줄(7번)을 고르면 읍면이 펼쳐지고 줄이 강조(.selected·aria-current)됨(길찾기 아이콘 4개는 늘 있음)', st.sel && st.cur === 'true' && st.open && st.icons === 4, st);
 check('(c) 지도가 그 필지로 옮겨 가고(panTo) 4단계까지 다가가며, 그 핀만 선택 모양', near(pan7, [target(7).lat, target(7).lng]) && level === 4 && sel.join() === '7', { pan7, level, sel });
 check('(c) 홈 지도는 움직이지 않음(홈 panTo 없음)', (await mapInfo(hmap)).pans === 0);
 check('(c) 고른 줄이 목록 맨 위(패널 위 끝에서 8px 안팎)로 스크롤됨', Math.abs(st.top - 8) <= 2, st);
@@ -134,9 +134,9 @@ await sleep(100);
 st = await rowState(15);
 const st7 = await rowState(7);
 sel = (await pins('#survey-map')).filter((p) => p.sel).map((p) => p.id);
-check('(c) 핀(15번)을 누르면 그 줄이 선택·강조되고 목록이 그 줄로 스크롤됨(맨 위 8px 안팎), 길찾기·주소·결과·메모가 보임', st.sel && st.route && Math.abs(st.top - 8) <= 2 && sel.join() === '15', { st, sel });
-check('(c) 앞서 고른 7번 줄은 강조·길찾기가 풀림', !st7.sel && st7.cur === 'false' && !st7.route, st7);
-v = await ev(`(() => { const li = ${row(15)}; const panel = document.querySelector('#survey-panel'); const pr = panel.getBoundingClientRect(); return [...li.querySelectorAll('.survey-address, .survey-priority, select, textarea, .survey-route-button, .survey-route a, .survey-route button')].map((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= pr.top && r.bottom <= pr.bottom + 1; }); })()`);
+check('(c) 핀(15번)을 누르면 그 줄이 선택·강조되고 목록이 그 줄로 스크롤됨(맨 위 8px 안팎), 주소·결과·메모가 보임', st.sel && st.open && Math.abs(st.top - 8) <= 2 && sel.join() === '15', { st, sel });
+check('(c) 앞서 고른 7번 줄은 강조가 풀리고 펼친 읍면은 그대로', !st7.sel && st7.cur === 'false' && st7.open, st7);
+v = await ev(`(() => { const li = ${row(15)}; const panel = document.querySelector('#survey-panel'); const pr = panel.getBoundingClientRect(); return [...li.querySelectorAll('.survey-address, .survey-priority, select, textarea, .survey-route .route-app')].map((e) => { const r = e.getBoundingClientRect(); return r.height > 0 && r.top >= pr.top && r.bottom <= pr.bottom + 1; }); })()`);
 check('(c) 핀으로 고른 줄의 주소·우선·결과·메모·길찾기 단추가 모두 목록 창 안에 보임', v.length >= 7 && v.every(Boolean), v);
 const pan15 = await lastPan(smap);
 check('(c) 핀을 눌러 고를 때는 지도를 다시 옮기지 않음(마지막 panTo는 그대로 7번)', near(pan15, [target(7).lat, target(7).lng]), pan15);
@@ -151,12 +151,10 @@ const panBefore = (await mapInfo(smap)).pans;
 await ev(`${row(9)}.querySelector('select').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
 await ev(`${row(9)}.querySelector('textarea').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
 check('(c) 줄의 결과·메모 칸을 눌러도 필지를 새로 고르지 않음(지도가 안 움직임)', (await mapInfo(smap)).pans === panBefore && !(await rowState(9)).sel);
-// 길찾기를 직접 펼친 줄은 다른 필지를 골라도 그대로
-await ev(`${row(9)}.querySelector('.survey-route-button').click()`);
+// 다른 필지를 골라도 길찾기 아이콘은 모든 줄에 그대로(고르기로 펼치고 접는 길찾기는 없다)
 await ev(`${row(12)}.querySelector('.survey-row-head').click()`);
 await sleep(80);
-check('(c) 사람이 직접 펼친 길찾기(9번)는 다른 필지(12번)를 골라도 접히지 않음', (await rowState(9)).route && (await rowState(12)).route);
-await ev(`${row(9)}.querySelector('.survey-route-button').click()`);
+check('(c) 다른 필지(12번)를 골라도 9번 줄의 길찾기 아이콘 4개는 그대로', (await rowState(9)).icons === 4 && (await rowState(12)).icons === 4 && (await rowState(12)).sel && !(await rowState(15)).sel);
 
 // ── (d) 홈 ↔ 답사 전환 ──
 await ev(`document.querySelector('#tab-home').click()`);
@@ -171,7 +169,7 @@ const snap = async () => ({
   homeSel: await ev(`document.querySelector('#detail-title')?.firstChild?.textContent ?? null`), homePins: (await pins('#map')).filter((p) => p.sel).map((p) => p.id).join(),
   homeScroll: await ev(`document.querySelector('.panel').scrollTop`), surveyScroll: await ev(`document.querySelector('#survey-panel').scrollTop`),
   surveySel: (await pins('#survey-map')).filter((p) => p.sel).map((p) => p.id).join(), surveyRows: await ev(`[...document.querySelectorAll('#survey-list .survey-row.selected')].map((e) => e.dataset.id).join()`),
-  surveyRoute: await ev(`[...document.querySelectorAll('#survey-list .survey-route:not([hidden])')].map((e) => e.id).join()`),
+  surveyRoute: await ev(`[...document.querySelectorAll('#survey-list .group-head')].map((e) => e.getAttribute('aria-expanded')).join()`),
 });
 await ev(`document.querySelector('#tab-survey').click()`);
 await sleep(150);
@@ -194,7 +192,7 @@ await sleep(150);
 const after = await snap();
 check('(d) 답사 목록이 충분히 길어 스크롤 위치(777)가 실제로 잡힘', s0 > 300, s0);
 check('(d) 홈↔답사를 여러 번 오가도 홈 지도 중심·레벨·고른 장소(SW_02 핀·상세)·목록 스크롤이 그대로', JSON.stringify(after.home.c) === JSON.stringify(before.home.c) && after.home.level === before.home.level && after.homeSel === 'SW_02' && after.homeSel === before.homeSel && after.homePins === before.homePins && after.homeScroll === before.homeScroll && after.homeScroll > 0, { before: [before.home, before.homeSel, before.homeScroll], after: [after.home, after.homeSel, after.homeScroll] });
-check('(d) 답사 지도 중심·레벨, 고른 필지(핀·줄·길찾기), 목록 스크롤도 그대로(다시 맞추거나 다시 옮기지 않음)', JSON.stringify(mid.survey.c) === JSON.stringify(before.survey.c) && mid.survey.level === before.survey.level && mid.survey.bounds === 1 && mid.survey.pans === before.survey.pans && mid.surveySel === before.surveySel && mid.surveyRows === before.surveyRows && mid.surveyRoute === before.surveyRoute && mid.surveyScroll === s0 && mid.surveySel === '12', { before: [before.survey, before.surveySel, before.surveyRoute], mid: [mid.survey, mid.surveySel, mid.surveyRoute, mid.surveyScroll] });
+check('(d) 답사 지도 중심·레벨, 고른 필지(핀·줄)·읍면 펼침, 목록 스크롤도 그대로(다시 맞추거나 다시 옮기지 않음)', JSON.stringify(mid.survey.c) === JSON.stringify(before.survey.c) && mid.survey.level === before.survey.level && mid.survey.bounds === 1 && mid.survey.pans === before.survey.pans && mid.surveySel === before.surveySel && mid.surveyRows === before.surveyRows && mid.surveyRoute === before.surveyRoute && mid.surveyScroll === s0 && mid.surveySel === '12', { before: [before.survey, before.surveySel, before.surveyRoute], mid: [mid.survey, mid.surveySel, mid.surveyRoute, mid.surveyScroll] });
 check('(d) 두 지도의 고르기가 서로 섞이지 않음(홈 선택 핀 1개 SW_02, 답사 선택 핀 12번)', before.homePins !== '' && mid.surveySel === '12' && !(await pins('#map')).some((p) => /가짜리/.test(p.label)));
 
 // ── (h) 머리글 단추 ──
@@ -337,7 +335,7 @@ const pressEsc = async () => {
   await sleep(150);
 };
 const homeState = () => ev(`({ detail: !document.querySelector('#detail').hidden, title: document.querySelector('#detail-title')?.firstChild?.textContent ?? null, pins: [...document.querySelectorAll('#map .pin.selected')].map((p) => p.dataset.id).join(), scroll: document.querySelector('.panel').scrollTop })`);
-const surveyState = () => ev(`({ tab: document.querySelector('#tab-survey').getAttribute('aria-selected'), rows: [...document.querySelectorAll('#survey-list .survey-row.selected')].map((e) => e.dataset.id).join(), pins: [...document.querySelectorAll('#survey-map .pin.selected')].map((p) => p.dataset.id).join(), routes: document.querySelectorAll('#survey-list .survey-route:not([hidden])').length, homeFocus: document.activeElement?.id })`);
+const surveyState = () => ev(`({ tab: document.querySelector('#tab-survey').getAttribute('aria-selected'), rows: [...document.querySelectorAll('#survey-list .survey-row.selected')].map((e) => e.dataset.id).join(), pins: [...document.querySelectorAll('#survey-map .pin.selected')].map((p) => p.dataset.id).join(), opened: document.querySelectorAll('#survey-list .group-head[aria-expanded=true]').length, homeFocus: document.activeElement?.id })`);
 const setup = async () => {
   await prepare(b, { places, email: SURVEYOR, surveyUsers: [SURVEYOR], survey });
   await b.waitFor(`!document.querySelector('#tabs').hidden`, 3000);
@@ -356,7 +354,7 @@ check('(준비) 홈에서 SW_02를 골라 상세가 열려 있고, 답사 탭에
 await pressEsc();
 let sv = await surveyState();
 let hs = await homeState();
-check('답사 탭 Esc 1번: 답사 고르기만 풀림(줄·핀 선택·자동 펼친 길찾기), 답사 탭 그대로, 홈 상세·고른 핀·스크롤은 그대로', sv.tab === 'true' && sv.rows === '' && sv.pins === '' && sv.routes === 0 && JSON.stringify(hs) === JSON.stringify(home0), { sv, hs, home0 });
+check('답사 탭 Esc 1번: 답사 고르기만 풀림(줄·핀 선택, 고르면서 펼친 읍면은 그대로), 답사 탭 그대로, 홈 상세·고른 핀·스크롤은 그대로', sv.tab === 'true' && sv.rows === '' && sv.pins === '' && sv.opened === 1 && JSON.stringify(hs) === JSON.stringify(home0), { sv, hs, home0 });
 await pressEsc();
 sv = await surveyState();
 hs = await homeState();
