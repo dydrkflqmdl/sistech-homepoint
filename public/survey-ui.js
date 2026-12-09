@@ -206,6 +206,7 @@ function setEnabled(enabled) {
     // 권한이 빠졌다: 보이던 것·적던 것을 모두 거두고 홈 포인트로 돌아간다.
     clearData();
     S = { ...fresh() };
+    mapView.reset();
     renderAll();
   }
   S.enabled = enabled;
@@ -225,9 +226,10 @@ export async function refreshSurveyAccess() {
 export function resetSurvey() {
   clearData();
   S = fresh();
-  panelScroll = 0;
   tabsBar.hidden = true;
   showTab('home');
+  panelScroll = 0; // showTab이 닫기 직전의 스크롤을 다시 기억하므로 그 뒤에 비운다
+  mapView.reset(); // 앞 사람이 보던 위치·현위치 점을 지운다
   renderAll();
 }
 

@@ -75,6 +75,8 @@ function locateIcon() {
   icon.innerHTML = LOCATE_ICON;
   return icon;
 }
+const INITIAL_CENTER = [36.4, 127.9];
+const INITIAL_LEVEL = 10;
 const LOCATE_MAX_ACCURACY_M = 2000;
 const LOCATE_LEVEL = 4;
 
@@ -107,6 +109,7 @@ const NAME_LABEL_MAX_LEVEL = 8;
  *   fit(items)               모두 보이게 맞춘다(하나면 3단계에서 멈춤). 준비 전이면 준비 뒤에.
  *   panTo(item)              그 자리로 옮긴다(멀면 4단계까지 다가감).
  *   resizeKeepingTop(apply)  apply()로 칸 크기를 바꾸되 보이던 지도는 위 끝 기준 제자리에.
+ *   reset()                  현위치 표시를 지우고 처음 중심·레벨로 돌린다(다른 사람이 로그인할 때). 핀은 render가 맡는다.
  *   relayout()               숨겨져 있던(display:none 등) 칸이 다시 보일 때 부른다. 카카오 지도에 칸 크기를 다시 읽힌다.
  */
 export function createMapView({ el, area, pin, onSelect, idPrefix = '', onState }) {
@@ -222,6 +225,7 @@ export function createMapView({ el, area, pin, onSelect, idPrefix = '', onState 
   }
 
   let locating = false;
+  let locateGen = 0; // reset 전에 요청한 위치가 늦게 와도 그리지 않게
   let locateDot = null;
   let locateCircle = null;
 
@@ -276,13 +280,15 @@ export function createMapView({ el, area, pin, onSelect, idPrefix = '', onState 
       return;
     }
     setLocateBusy(true);
+    const gen = locateGen;
     navigator.geolocation.getCurrentPosition(
       (pos) => {
         setLocateBusy(false);
-        showMyLocation(pos.coords);
+        if (gen === locateGen) showMyLocation(pos.coords);
       },
       (err) => {
         setLocateBusy(false);
+        if (gen !== locateGen) return;
         toast(
           err?.code === 1
             ? '위치 권한이 꺼져 있습니다. 브라우저(앱) 설정에서 위치를 허용해 주세요.'
@@ -314,7 +320,7 @@ export function createMapView({ el, area, pin, onSelect, idPrefix = '', onState 
     }
     const maps = await loadKakaoSdkOnce(key);
     el.replaceChildren();
-    kmap = new maps.Map(el, { center: new maps.LatLng(36.4, 127.9), level: 10 });
+    kmap = new maps.Map(el, { center: new maps.LatLng(...INITIAL_CENTER), level: INITIAL_LEVEL });
     setState('ready');
     // 화면 폭이 바뀌어 지도 칸 크기가 달라지면 카카오 지도에 알려 줘야 빈 곳 없이 다시 그린다.
     new ResizeObserver(() => kmap?.relayout()).observe(el);
@@ -440,10 +446,20 @@ export function createMapView({ el, area, pin, onSelect, idPrefix = '', onState 
     kmap.panTo(latlng);
   }
 
+  function reset() {
+    locateGen++;
+    pendingFit = null;
+    clearLocateMarks();
+    if (!kmap) return;
+    kmap.setLevel(INITIAL_LEVEL);
+    kmap.setCenter(new kakao.maps.LatLng(...INITIAL_CENTER));
+  }
+
   return {
     get state() {
       return mapState;
     },
+    reset,
     start,
     render,
     fit,

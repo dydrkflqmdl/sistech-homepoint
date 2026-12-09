@@ -256,7 +256,8 @@ p {
     --map-top: 0px;
   }
 
-  .app.map-collapsed .sheet-handle {
+  /* 홈 포인트 손잡이만(답사 화면의 #survey-sheet-handle은 지도 접기와 무관하다) */
+  .app.map-collapsed #sheet-handle {
     display: none;
   }
 
@@ -2676,9 +2677,9 @@ body.dragging .drop-overlay {
   align-items: flex-start;
   gap: 8px;
   width: 100%;
-  min-height: 44px;
-  margin: 0;
-  padding: 0;
+  /* 보이는 높이는 내용대로 두고 누르는 영역만 44px 이상: 위아래 12px 안쪽 여백을 같은 만큼의 음수 바깥 여백으로 되돌린다(내용 20px 이상이면 44px 이상). */
+  margin: -12px 0;
+  padding: 12px 0;
   border: 0;
   background: none;
   color: inherit;

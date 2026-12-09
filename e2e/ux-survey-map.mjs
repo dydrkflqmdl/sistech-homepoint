@@ -6,7 +6,7 @@
 //  (g) 핀 색이 우선·결과에 따라 다르고 대비가 충분함, 범례  (h) 답사 탭에서 [CSV 가져오기]·[내보내기] 숨김(☰ 포함)·홈에선 보임, [계정 관리]는 홈으로
 //  (i) 끌어다 놓기가 양방향으로 섞이지 않음
 // 값은 모두 가짜다(실명·실제 주소 없음).
-import { launch, prepare, reporter, sleep } from './lib.mjs';
+import { URL_BASE, launch, prepare, reporter, sleep } from './lib.mjs';
 
 const { check, finish } = reporter('ux-survey-map');
 const b = await launch('ux-survey-map', { viewport: [390, 844, true] });
@@ -243,6 +243,11 @@ check('(f) 390×844: 지도 위·높이 조절 바(role=separator, 28px)·목록
 check('(f) 390: 가로 넘침 없음, 지도·목록은 화면 폭 전체', !v.overflowX && v.out === 0 && v.mapW === 390 && v.panelW === 390, v);
 check('(f) 390: 목록·지도 버튼(배경 지도·필지·현위치·길찾기·결과·메모)은 모두 높이 44px 이상', v.small.length === 0 && v.ctlH.length >= 4 && v.ctlH.every((x) => x >= 44), { small: v.small, ctlH: v.ctlH });
 check('(f) 390: 답사 지도에도 배경 지도·필지·현위치 버튼과 [지도 다시 불러오기] 안내 칸 id가 홈과 겹치지 않음(#survey-locate-btn)', (await ev(`document.querySelectorAll('#locate-btn').length === 1 && document.querySelectorAll('#survey-locate-btn').length === 1 && document.querySelectorAll('#survey-map-area [data-layer]').length === 3 && !!document.querySelector('#survey-map-area [data-overlay="cadastral"]')`)));
+// 줄 머리는 보이는 높이를 내용대로 두고 누르는 영역만 44px 이상으로 넓힌다(누르는 영역을 위한 빈칸이 생기지 않게).
+const headGeo = () => ev(`(() => { const li = ${row(4)}; const head = li.querySelector('.survey-row-head').getBoundingClientRect(); const addr = li.querySelector('.survey-address').getBoundingClientRect(); const meta = li.querySelector('.survey-meta').getBoundingClientRect();
+  const heads = [...document.querySelectorAll('#survey-list .survey-row-head')].map((e) => e.getBoundingClientRect().height); return { head: Math.round(head.height), gap: Math.round(meta.top - addr.bottom), minHead: Math.min(...heads) }; })()`);
+const hg = await headGeo();
+check('(f) 390: 줄 머리의 누르는 영역은 44px 이상이고, 주소 글자 아래에서 "면적" 줄까지 간격은 12px 이하(빈칸 없음)', hg.minHead >= 44 && hg.gap <= 12 && hg.gap >= 0, hg);
 await spreadPins();
 await sleep(400); // 알림 칸이 투명해지는 전환(0.15초)이 끝난 뒤 찍는다
 await b.shot('survey-map-390');
@@ -264,6 +269,8 @@ const wide = await ev(`(() => { const r = (s) => document.querySelector(s).getBo
   return { panelLeft: Math.round(P.left - V.left), panelW: Math.round(P.width), mapLeft: Math.round(M.left - V.left), mapW: Math.round(M.width), mapH: Math.round(M.height), viewH: Math.round(V.height), handleH: Math.round(H.height), homePanelW: Math.round(hp.width), homeMapLeft: Math.round(hm.left),
     overflowX: document.documentElement.scrollWidth > innerWidth, pinsVisible: [...document.querySelectorAll('#survey-map .pin')].length }; })()`);
 check('(f) 1280×820: 왼쪽 목록(400px)·오른쪽 지도(홈 포인트와 같은 배치), 높이 조절 바 없음, 가로 넘침 없음', wide.panelLeft === 0 && wide.panelW === 400 && wide.mapLeft === 400 && wide.mapW === 1280 - 400 && wide.mapH === wide.viewH && wide.handleH === 0 && wide.homePanelW === 400 && wide.homeMapLeft === 400 && !wide.overflowX, wide);
+v = await headGeo();
+check('(f) 1280: 줄 머리 누르는 영역 44px 이상, 주소 아래 간격 12px 이하', v.minHead >= 44 && v.gap <= 12 && v.gap >= 0, v);
 await ev(`${row(4)}.querySelector('.survey-row-head').click()`);
 await sleep(150);
 await spreadPins();
@@ -271,6 +278,53 @@ await sleep(400); // 알림 칸이 투명해지는 전환(0.15초)이 끝난 뒤
 await b.shot('survey-map-1280');
 await b.setViewport(390, 844, true);
 await sleep(200);
+
+// ── 가로 휴대폰 667×375 + 홈 [지도 접기]: 답사 손잡이는 영향을 받지 않음 ──
+await b.setViewport(667, 375, true);
+await sleep(300);
+await ev(`document.querySelector('#tab-home').click()`);
+await sleep(100);
+await ev(`document.querySelector('#map-toggle').click()`);
+await sleep(200);
+v = { collapsed: await ev(`document.querySelector('.app').classList.contains('map-collapsed')`), homeHandle: await ev(`getComputedStyle(document.querySelector('#sheet-handle')).display`) };
+check('(준비) 667×375에서 홈 [지도 접기]를 누르면 홈 손잡이가 숨음(홈 동작 그대로)', v.collapsed && v.homeHandle === 'none', v);
+await ev(`document.querySelector('#tab-survey').click()`);
+await sleep(200);
+v = await ev(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const V = r('#survey-view'), M = r('#survey-map-area'), H = r('#survey-sheet-handle'), P = r('#survey-panel'); return { handleDisplay: getComputedStyle(document.querySelector('#survey-sheet-handle')).display, handleH: Math.round(H.height), mapH: Math.round(M.height), panelTop: Math.round(P.top - V.top), mapTop: Math.round(M.top - V.top), handleTop: Math.round(H.top - V.top), viewH: Math.round(V.height) }; })()`);
+check('(f) 667×375 지도 접은 상태에서 답사 탭: 손잡이가 보이고(28px) 지도·손잡이·목록이 이어짐(빈 띠 없음)', v.handleDisplay !== 'none' && v.handleH === 28 && v.mapH > 60 && v.handleTop === v.mapH && v.panelTop === v.mapH + 28, v);
+const mapHc = v.mapH;
+await ev(`(() => { const h = document.querySelector('#survey-sheet-handle'); h.focus(); h.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp', bubbles: true, cancelable: true })); })()`);
+await sleep(100);
+v = await ev(`({ mapH: Math.round(document.querySelector('#survey-map-area').getBoundingClientRect().height), now: document.querySelector('#survey-sheet-handle').getAttribute('aria-valuenow') })`);
+check('(f) 667×375 지도 접은 상태에서도 답사 손잡이를 키보드(↑)로 조절할 수 있음(이 높이에서는 지도가 이미 최대라 ↑로 줄임)', v.mapH < mapHc, { mapHc, v });
+await ev(`document.querySelector('#survey-sheet-handle').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }))`);
+await ev(`document.querySelector('#tab-home').click()`);
+await sleep(100);
+await ev(`document.querySelector('#map-toggle').click()`);
+await b.setViewport(390, 844, true);
+await sleep(200);
+
+// ── 로그아웃 → 다른 계정: 답사 지도의 현위치 표시와 앞 사람이 보던 위치가 남지 않음 ──
+const SURVEYOR2 = 'survey2@sistech.test';
+await b.send('Browser.grantPermissions', { origin: new URL(URL_BASE).origin, permissions: ['geolocation'] });
+await b.send('Emulation.setGeolocationOverride', { latitude: 36.9, longitude: 126.5, accuracy: 60 });
+await prepare(b, { places, email: SURVEYOR, surveyUsers: [SURVEYOR, SURVEYOR2], survey });
+await b.waitFor(`!document.querySelector('#tabs').hidden`, 3000);
+await openSurvey();
+await ev(`document.querySelector('#survey-locate-btn').click()`);
+await b.waitFor(`document.querySelectorAll('#survey-map .my-location').length === 1`, 3000);
+v = { dots: await ev(`document.querySelectorAll('#survey-map .my-location').length`), circles: await ev(`${smap}.__circles?.size ?? 0`), map: await mapInfo(smap) };
+check('(준비) 답사 지도에서 [현위치]를 누르면 점과 정확도 원이 생기고 지도가 그 좌표로 이동', v.dots === 1 && v.circles === 1 && near(v.map.c, [36.9, 126.5]), v);
+await ev(`document.querySelector('#logout-button').click()`);
+await b.waitFor(`!document.querySelector('#login').hidden`, 4000);
+v = { dots: await ev(`document.querySelectorAll('#survey-map .my-location').length`), circles: await ev(`${smap}.__circles?.size ?? 0`), map: await mapInfo(smap), pins: await ev(`document.querySelectorAll('#survey-map .pin').length`), homeCircles: await ev(`${hmap}.__circles?.size ?? 0`) };
+check('로그아웃하면 답사 지도의 현위치 점·원이 지워지고 중심·레벨이 처음(36.4, 127.9 · 10단계)으로 돌아오며 핀도 없음', v.dots === 0 && v.circles === 0 && near(v.map.c, [36.4, 127.9]) && v.map.level === 10 && v.pins === 0, v);
+await ev(`document.querySelector('#login-id').value = ${JSON.stringify(SURVEYOR2)}; document.querySelector('#login-password').value = 'test1234'; document.querySelector('#login-submit').click()`);
+await b.waitFor(`!document.querySelector('.app').hidden && !document.querySelector('#tabs').hidden`, 5000);
+check('(준비) 다른 답사 계정으로 로그인하면 답사 탭은 새 상태(홈 탭, 고른 필지 없음)', (await ev(`document.querySelector('#tab-home').getAttribute('aria-selected')`)) === 'true' && (await ev(`document.querySelectorAll('#survey-list .survey-row.selected').length`)) === 0);
+await openSurvey();
+v = { dots: await ev(`document.querySelectorAll('#survey-map .my-location').length`), circles: await ev(`${smap}.__circles?.size ?? 0`), scroll: await ev(`document.querySelector('#survey-panel').scrollTop`), fits: (await mapInfo(smap)).bounds };
+check('다른 계정의 답사 탭: 현위치 점·원 없음, 목록 스크롤 0, 목록을 받은 뒤 모든 필지에 맞춰짐(앞 사람 위치가 아님)', v.dots === 0 && v.circles === 0 && v.scroll === 0 && v.fits >= 2, v);
 
 check('콘솔 오류·예외 0건', b.errors.length === 0, b.errors);
 await finish(b);
