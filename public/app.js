@@ -32,6 +32,8 @@ import { confirmDiscardDraft, confirmDiscardMissionDraft, missionAborts, mission
 import { dropGonePlace, renderDetail, renderDetailUnlessComposing, requestSelect } from './detail-ui.js';
 import { accounts, accountsReset, renderAccounts } from './accounts-ui.js';
 import { closeExportMenu, renderImport } from './import-ui.js';
+// 답사 탭(권한이 있는 계정만 탭 띠가 보인다).
+import { refreshSurvey, refreshSurveyAccess, resetSurvey, retryFailedSurvey, saveAllSurvey, showTab, surveyUnsaved } from './survey-ui.js';
 // 휴대폰 아래 창 높이 조절 바(손잡이 이벤트만 건다).
 import './sheet-ui.js';
 
@@ -104,7 +106,11 @@ document.addEventListener('visibilitychange', () => {
   if (hiddenAt !== null && Date.now() - hiddenAt >= STALE_AFTER_HIDDEN_MS) {
     refreshPlaces();
     // 그사이 관리자가 역할을 바꿨을 수 있다.
-    if (signedIn()) refreshRole();
+    if (signedIn()) {
+      refreshRole();
+      refreshSurveyAccess();
+      refreshSurvey();
+    }
   }
   hiddenAt = null;
   checkVersion();
@@ -118,6 +124,7 @@ window.addEventListener('pagehide', () => flushAllMemos());
 // 새로고침과 달리 다시 받지 않으므로 바로 바뀐다.
 function goHome() {
   if (!confirmDiscardDraft()) return;
+  showTab('home');
   cancelSearch();
   state.selectedId = null;
   state.selectedMission = null;
@@ -231,6 +238,7 @@ function enterApp(session) {
   unsubscribeChanges = api.subscribeChanges(onRemoteChange);
   loadPlaces({ fit: true });
   refreshRole();
+  refreshSurveyAccess();
 }
 
 // 로그인 화면으로 돌아간다. 다음 사람에게 앞 사람의 화면(목록·고르던 장소·적던 기록)이 남지 않게 모두 비운다.
@@ -247,6 +255,7 @@ function leaveApp(errorMessage, { notice = null } = {}) {
     missionAborts.clear();
     missionSaving.clear();
     for (const id of [...memoDrafts.keys()]) discardMemo(id);
+    resetSurvey();
     Object.assign(state, {
       places: [],
       loading: false,
@@ -341,7 +350,8 @@ $('#logout-button').addEventListener('click', async () => {
   };
   // 기다리던·저장 중인 메모를 끝까지 저장한다(저장하는 사이 더 친 글까지). 그래도 남으면 버릴지 묻는다.
   await saveAllMemos();
-  if (anyUnsavedMemo() && !confirm('저장하지 못한 메모가 있습니다. 버리고 로그아웃할까요?')) {
+  await saveAllSurvey();
+  if ((anyUnsavedMemo() || surveyUnsaved()) && !confirm('저장하지 못한 메모가 있습니다. 버리고 로그아웃할까요?')) {
     restore();
     return;
   }
@@ -371,6 +381,7 @@ window.addEventListener('online', () => {
   if (!signedIn()) return;
   if (mapState === 'failed') startMap();
   retryFailedMemos();
+  retryFailedSurvey();
   if (state.loadError) loadPlaces({ fit: !state.loaded });
 });
 syncOnline();
@@ -398,7 +409,8 @@ if (APP_BUILD) setInterval(checkVersion, VERSION_CHECK_MS);
 $('#update-reload').addEventListener('click', async () => {
   if (!confirmDiscardMissionDraft()) return;
   await saveAllMemos();
-  if (anyUnsavedMemo() && !confirm('저장하지 못한 메모가 있습니다. 버리고 새로고침할까요?')) return;
+  await saveAllSurvey();
+  if ((anyUnsavedMemo() || surveyUnsaved()) && !confirm('저장하지 못한 메모가 있습니다. 버리고 새로고침할까요?')) return;
   leavingOnPurpose = true;
   location.reload();
 });
@@ -409,7 +421,7 @@ let leavingOnPurpose = false;
 window.addEventListener('beforeunload', (e) => {
   if (!signedIn() || leavingOnPurpose) return;
   flushAllMemos();
-  if (missionDraftDirty() || anyUnsavedMemo()) {
+  if (missionDraftDirty() || anyUnsavedMemo() || surveyUnsaved()) {
     e.preventDefault();
     e.returnValue = '';
   }

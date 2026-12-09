@@ -43,6 +43,7 @@ export const accounts = {
   resetPassword: '',
   resetInvalid: false,
   resetShown: false, // 재설정 비밀번호 칸 [보기]
+  surveyPending: null, // 답사 권한을 바꾸는 요청 중이면 { id, survey }
   rolePending: null, // 권한을 바꾸는 요청 중이면 { id, role }(그동안 그 칸에 새 값을 보여 준다)
   // 새 계정 폼. 다시 그려도 적던 글자가 남게 여기에 둔다.
   create: { loginId: '', password: '', role: 'staff', invalid: null, shown: false },
@@ -60,6 +61,7 @@ export const accountsReset = () =>
     resetPassword: '',
     resetInvalid: false,
     resetShown: false,
+    surveyPending: null,
     rolePending: null,
     create: { loginId: '', password: '', role: 'staff', invalid: null, shown: false },
   });
@@ -226,6 +228,34 @@ async function submitRole(user, role) {
   }
 }
 
+// 답사 권한 켜고 끄기(역할과 별개, 관리자·본인 줄도 된다). 실패하면 목록 값 그대로 다시 그려 되돌린다.
+async function submitSurvey(user, survey) {
+  if (accounts.busy || accounts.loading || !!user.survey === survey) return;
+  const epoch = authEpoch;
+  accounts.busy = true;
+  accounts.surveyPending = { id: user.id, survey };
+  setAccountsMessage();
+  renderAccounts();
+  const selector = `#accounts-panel input[data-survey-user="${CSS.escape(String(user.id))}"]`;
+  try {
+    const changed = await api.setAccountSurvey(user.id, survey);
+    if (epoch !== authEpoch || !accounts.open) return;
+    accounts.users = accounts.users.map((x) => (x.id === user.id ? { ...x, ...(changed ?? {}), survey: changed?.survey ?? survey } : x));
+    accounts.busy = false;
+    accounts.surveyPending = null;
+    setAccountsMessage({ notice: `${accountName(user)} 계정의 답사 권한을 ${survey ? '켰' : '껐'}습니다.` });
+    renderAccounts();
+    refocus(selector);
+  } catch (err) {
+    if (authFailed(err) || epoch !== authEpoch || !accounts.open) return;
+    accounts.busy = false;
+    accounts.surveyPending = null;
+    setAccountsMessage({ error: err.message });
+    renderAccounts();
+    refocus(selector);
+  }
+}
+
 function startReset(userId) {
   if (accounts.busy) return;
   accounts.resetId = userId;
@@ -325,7 +355,7 @@ function accountResetRow(u, self) {
     'tr',
     { class: 'accounts-row resetting', 'data-user-id': u.id, role: 'row' },
     cell(
-      { colspan: 5 },
+      { colspan: 6 },
       h(
         'form',
         {
@@ -393,6 +423,24 @@ function roleCell(u, self) {
   );
 }
 
+// 답사 칸: 켜고 끄는 체크 칸. 요청 중에는 모두 잠그고 그 줄엔 새 값을 보여 준다.
+function surveyCell(u) {
+  const on = accounts.surveyPending?.id === u.id ? accounts.surveyPending.survey : !!u.survey;
+  return h(
+    'label',
+    { class: 'accounts-survey' },
+    h('input', {
+      type: 'checkbox',
+      'data-survey-user': u.id,
+      'aria-label': `${accountName(u)} 답사 권한`,
+      checked: on,
+      disabled: accounts.busy || accounts.loading,
+      onchange: (e) => submitSurvey(u, e.target.checked),
+    }),
+    h('span', {}, on ? '켬' : '끔'),
+  );
+}
+
 function accountRow(u) {
   const self = u.id === currentUser?.id;
   if (accounts.resetId === u.id) return accountResetRow(u, self);
@@ -406,6 +454,7 @@ function accountRow(u) {
       self && h('span', { class: 'accounts-self' }, '(본인)'),
     ),
     cell({ class: 'accounts-role', 'data-label': '권한' }, roleCell(u, self)),
+    cell({ class: 'accounts-survey-cell', 'data-label': '답사' }, surveyCell(u)),
     cell({ class: 'accounts-when', 'data-label': '만든 날' }, formatWhen(u.created_at)),
     cell({ class: 'accounts-when', 'data-label': '마지막 로그인' }, formatWhen(u.last_sign_in_at, { withTime: true })),
     cell(
@@ -426,7 +475,7 @@ function accountsTable() {
     h(
       'thead',
       { role: 'rowgroup' },
-      h('tr', { role: 'row' }, head('아이디'), head('권한'), head('만든 날'), head('마지막 로그인'), head(h('span', { class: 'sr-only' }, '동작'))),
+      h('tr', { role: 'row' }, head('아이디'), head('권한'), head('답사'), head('만든 날'), head('마지막 로그인'), head(h('span', { class: 'sr-only' }, '동작'))),
     ),
     h('tbody', { role: 'rowgroup' }, users.map(accountRow)),
   );

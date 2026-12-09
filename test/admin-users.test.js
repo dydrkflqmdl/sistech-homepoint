@@ -13,6 +13,7 @@ import {
   RATE_LIMIT,
   RATE_LIMIT_MESSAGE,
   ROLE_RULE,
+  SURVEY_RULE,
   createHandler,
   parseAllowedOrigins,
   resolveLoginId,
@@ -165,9 +166,10 @@ test('list: 형태와 정렬(아이디 가나다순, 아이디 없는 계정은 
     last_sign_in_at: '2026-02-01T00:00:00Z',
     is_admin: true,
     role: 'admin',
+    survey: false,
   });
   for (const u of res.body.users) {
-    assert.deepEqual(Object.keys(u).sort(), ['created_at', 'email', 'id', 'is_admin', 'last_sign_in_at', 'login_id', 'role']);
+    assert.deepEqual(Object.keys(u).sort(), ['created_at', 'email', 'id', 'is_admin', 'last_sign_in_at', 'login_id', 'role', 'survey']);
     if (u.id !== 'u-1') {
       assert.equal(u.is_admin, false);
       assert.equal(u.role, 'staff', 'role 이 없으면 직원');
@@ -232,6 +234,7 @@ test('create: 성공하면 email_confirm, user_metadata·app_metadata 의 login_
     last_sign_in_at: null,
     is_admin: false,
     role: 'staff',
+    survey: false,
   });
   assert.equal(deps.users[0].app_metadata.provider, 'email', 'app_metadata 는 기존 키와 병합된다');
 });
@@ -458,6 +461,7 @@ test('set_role: 직원 → 비행팀 → 직원, app_metadata 의 login_id·prov
       last_sign_in_at: null,
       is_admin: false,
       role: 'contractor',
+      survey: false,
     },
   });
   assert.deepEqual(deps.calls.at(-1), ['updateUserById', 'u-6', { app_metadata: { role: 'contractor' } }], 'role 만 보낸다');
@@ -698,4 +702,53 @@ test('ALLOWED_ORIGINS 설정 시 일치하는 Origin 만 그 값을 돌려주고
   const noOrigin = await call(deps, { action: 'list' }, { handler });
   assert.equal(noOrigin.status, 200);
   assert.equal(noOrigin.headers.get('access-control-allow-origin'), null);
+});
+
+test('list: survey 는 app_metadata.survey === true 일 때만 true', async () => {
+  const deps = makeFakeDeps([
+    { id: 'a', email: 'a@sistech.local', app_metadata: { survey: true } },
+    { id: 'b', email: 'b@sistech.local', app_metadata: { survey: 'true' } },
+    { id: 'c', email: 'c@sistech.local', app_metadata: null },
+    { id: 'd', email: 'd@sistech.local', app_metadata: { role: 'admin', survey: true } },
+  ]);
+  const res = await call(deps, { action: 'list' });
+  assert.deepEqual(Object.fromEntries(res.body.users.map((u) => [u.id, u.survey])), { a: true, b: false, c: false, d: true });
+});
+
+test('set_survey: 켜고 끄기, 관리자·본인도 되고 role·login_id 는 남는다', async () => {
+  const deps = makeFakeDeps([
+    ...SEED,
+    { id: 'admin-1', email: 'me@sistech.local', app_metadata: { role: 'admin', login_id: 'me' } },
+  ]);
+  const on = await call(deps, { action: 'set_survey', user_id: ' u-2 ', survey: true });
+  assert.equal(on.status, 200, on.body.error);
+  assert.equal(on.body.user.survey, true);
+  assert.deepEqual(deps.calls.at(-1), ['updateUserById', 'u-2', { app_metadata: { survey: true } }], 'survey 만 보낸다');
+  const admin = await call(deps, { action: 'set_survey', user_id: 'u-1', survey: true });
+  assert.equal(admin.status, 200);
+  assert.equal(admin.body.user.role, 'admin');
+  const self = await call(deps, { action: 'set_survey', user_id: 'admin-1', survey: true });
+  assert.equal(self.status, 200);
+  assert.deepEqual(deps.users.find((u) => u.id === 'admin-1').app_metadata, { role: 'admin', login_id: 'me', survey: true });
+  const off = await call(deps, { action: 'set_survey', user_id: 'u-2', survey: false });
+  assert.equal(off.body.user.survey, false);
+});
+
+test('set_survey: boolean 이 아니면 400, 빠진 user_id 400, 없는 계정 404', async () => {
+  const deps = makeFakeDeps(SEED);
+  for (const bad of [undefined, null, 'true', 1, 0, {}]) {
+    const res = await call(deps, { action: 'set_survey', user_id: 'u-2', survey: bad });
+    assert.equal(res.status, 400, JSON.stringify(bad));
+    assert.equal(res.body.error, SURVEY_RULE);
+  }
+  assert.equal((await call(deps, { action: 'set_survey', survey: true })).status, 400);
+  assert.ok(!deps.calls.some(([name]) => name === 'updateUserById'));
+  assert.equal((await call(deps, { action: 'set_survey', user_id: 'nope', survey: true })).status, 404);
+});
+
+test('set_survey: 관리자 아님 403, 아무것도 바꾸지 않는다', async () => {
+  const deps = makeFakeDeps(SEED);
+  const res = await call(deps, { action: 'set_survey', user_id: 'u-2', survey: true }, { token: USER_TOKEN });
+  assert.equal(res.status, 403);
+  assert.ok(!deps.calls.some(([name]) => name === 'updateUserById'));
 });

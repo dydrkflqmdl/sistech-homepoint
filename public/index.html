@@ -76,6 +76,12 @@
         </div>
       </header>
 
+      <!-- 답사 권한이 있는 계정(my_survey)에게만 보인다(survey-ui.js). 권한이 없으면 숨어서 자리를 차지하지 않는다. -->
+      <div id="tabs" class="tabs" role="tablist" aria-label="화면" hidden>
+        <button type="button" class="tab" role="tab" id="tab-home" aria-selected="true">홈 포인트</button>
+        <button type="button" class="tab" role="tab" id="tab-survey" aria-selected="false" aria-controls="survey-view" tabindex="-1">답사</button>
+      </div>
+
       <main class="layout">
         <!-- 휴대폰에서 지도와 아래 창(목록) 사이의 높이 조절 바(sheet-ui.js). 넓은 화면에서는 숨는다. -->
         <div class="sheet-handle" id="sheet-handle" role="separator" tabindex="0" aria-orientation="horizontal" aria-controls="map-area" aria-label="목록 창 높이 조절(위아래로 끌기, 두 번 누르면 기본)" aria-valuemin="0" aria-valuemax="100" aria-valuenow="42">
@@ -120,6 +126,9 @@ SW_01,태안,가람면 하늘리 인근,37.277767,126.717126</pre>
           <div id="map" class="map" aria-label="지도"></div>
         </div>
       </main>
+
+      <!-- 답사 탭(survey-ui.js). 보일 때는 .layout(목록·지도)을 가리고 같은 자리를 쓴다. -->
+      <section id="survey-view" class="survey-view" role="tabpanel" aria-labelledby="tab-survey" hidden></section>
     </div>
 
     <!-- [내보내기] 메뉴(장소 / 미션 기록). 머리글 높이를 바꾸지 않게 화면 위에 겹쳐 띄운다(import-ui.js openExportMenu). -->

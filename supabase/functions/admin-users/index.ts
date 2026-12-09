@@ -30,7 +30,10 @@ interface CreateUserAttrs {
 }
 
 // app_metadata 는 GoTrue 가 기존 값에 병합한다(role 만 보내도 login_id 는 남는다).
-type UpdateUserAttrs = { password: string } | { app_metadata: { role: 'staff' | 'contractor' } };
+type UpdateUserAttrs =
+  | { password: string }
+  | { app_metadata: { role: 'staff' | 'contractor' } }
+  | { app_metadata: { survey: boolean } };
 
 interface AdminDeps {
   getUser(token: string): Promise<User | null>;

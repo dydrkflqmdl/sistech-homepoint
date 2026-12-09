@@ -382,7 +382,7 @@ const acct = `(() => {
   };
 })()`;
 v = await ev(acct);
-check('관리자 계정 표: 머리 줄 아이디·권한·만든 날·마지막 로그인·동작, role=table·cell 유지', v.heads.join() === '아이디,권한,만든 날,마지막 로그인,동작' && v.tableRole === 'table' && v.cellRoles === 'cell', v);
+check('관리자 계정 표: 머리 줄 아이디·권한·답사·만든 날·마지막 로그인·동작, role=table·cell 유지', v.heads.join() === '아이디,권한,답사,만든 날,마지막 로그인,동작' && v.tableRole === 'table' && v.cellRoles === 'cell', v);
 check('권한 열: 관리자 행은 글자 "관리자"(바꾸는 칸 없음), 손두병은 직원, 홍비행팀은 비행팀(칸 값 일치)',
   v.rows[0].text === '관리자' && v.rows[0].select === null && v.rows[1].select === 'staff' && v.rows[2].select === 'contractor' && v.rows.every((r) => r.label === '권한'), v.rows);
 check('바꾸는 칸: 직원/비행팀 두 가지만, 높이 44px 이상, 칸 이름 "손두병 권한"', v.rows[1].options === '직원,비행팀' && v.rows[1].selectH >= 44 && v.rows[1].selectLabel === '손두병 권한', v.rows[1]);

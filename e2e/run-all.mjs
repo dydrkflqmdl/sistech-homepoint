@@ -36,6 +36,8 @@ const scripts = [
   'ux-roles',
   // 길찾기 단추(카카오맵·네이버지도·카카오내비·티맵)
   'ux-directions',
+  // 답사 탭(권한 있는 계정만): 탭 띠·읍면별 목록·엑셀 올리기/내려받기·결과·메모 저장
+  'ux-survey',
 ];
 for (const f of fs.readdirSync(RESULTS)) if (f.startsWith('rpc-')) fs.rmSync(path.join(RESULTS, f));
 const rows = [];
