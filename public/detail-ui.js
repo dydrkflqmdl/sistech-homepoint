@@ -7,6 +7,7 @@ import { discardMemo, flushMemo, memoDrafts, memoStatusView, memoText, onMemoInp
 import { districtOf, groupHeadSelector, listItemSelector, missionBadge, placeDot } from './list-ui.js';
 import { closeMissionDialog, confirmDiscardDraft, missionDialog, missionRecord, toggleMission } from './missions-ui.js';
 import { routeActions } from './directions-ui.js';
+import { surveyTabOpen } from './survey-ui.js';
 import { missionNames, missionProgress } from './mission.js';
 import * as api from './api.js';
 
@@ -255,8 +256,9 @@ async function removePlace(place) {
 
 // Esc: 미션 기록 창이 열려 있으면 그 창만 닫는다(고치던 값이 있으면 버릴지 묻고, 저장 중이면 닫지 않는다).
 // 브라우저가 모달을 스스로 닫지 않게 기본 동작은 막는다. 창이 없으면 상세 정보를 닫는다(입력 칸 안에서는 아무것도 안 한다).
+// 답사 탭이 열려 있으면 가려진 홈 포인트 화면을 건드리지 않는다(Esc는 survey-ui.js가 답사 화면에서 받는다).
 document.addEventListener('keydown', (e) => {
-  if (e.key !== 'Escape' || state.selectedId === null) return;
+  if (e.key !== 'Escape' || state.selectedId === null || surveyTabOpen()) return;
   if (state.selectedMission != null) {
     e.preventDefault();
     closeMissionDialog();

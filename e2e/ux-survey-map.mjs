@@ -4,9 +4,11 @@
 //  (d) 홈↔답사 전환 후 두 지도 중심·레벨, 고른 것, 목록 스크롤이 그대로  (e) 권한 없는 계정은 탭·답사 지도 없음(카카오 지도 하나뿐)
 //  (f) 휴대폰 390×844: 지도 + 높이 조절 바 + 목록, 가로 넘침 없음, 누르는 칸 44px 이상 / 1280: 왼쪽 목록·오른쪽 지도
 //  (g) 핀 색이 우선·결과에 따라 다르고 대비가 충분함, 범례  (h) 답사 탭에서 [CSV 가져오기]·[내보내기] 숨김(☰ 포함)·홈에선 보임, [계정 관리]는 홈으로
-//  (i) 끌어다 놓기가 양방향으로 섞이지 않음
+//  (i) 끌어다 놓기가 양방향으로 섞이지 않음  (j) Esc·안드로이드 [뒤로](back.js 그대로 실행)가 답사 탭에서 가려진 홈 포인트를 건드리지 않음
 // 값은 모두 가짜다(실명·실제 주소 없음).
-import { URL_BASE, launch, prepare, reporter, sleep } from './lib.mjs';
+import fs from 'node:fs';
+import path from 'node:path';
+import { PROJECT, URL_BASE, launch, prepare, reporter, sleep } from './lib.mjs';
 
 const { check, finish } = reporter('ux-survey-map');
 const b = await launch('ux-survey-map', { viewport: [390, 844, true] });
@@ -325,6 +327,79 @@ check('(준비) 다른 답사 계정으로 로그인하면 답사 탭은 새 상
 await openSurvey();
 v = { dots: await ev(`document.querySelectorAll('#survey-map .my-location').length`), circles: await ev(`${smap}.__circles?.size ?? 0`), scroll: await ev(`document.querySelector('#survey-panel').scrollTop`), fits: (await mapInfo(smap)).bounds };
 check('다른 계정의 답사 탭: 현위치 점·원 없음, 목록 스크롤 0, 목록을 받은 뒤 모든 필지에 맞춰짐(앞 사람 위치가 아님)', v.dots === 0 && v.circles === 0 && v.scroll === 0 && v.fits >= 2, v);
+
+// ── Esc / 안드로이드 [뒤로]: 답사 탭에서 가려진 홈 포인트 화면을 건드리지 않음 ──
+// 홈 상세가 열린 채 답사 탭으로 가서 필지를 고른 뒤: Esc → 답사 고르기만 풀림, Esc → 홈 탭(홈 상세 그대로), 홈 탭 Esc → 홈 상세 닫힘(기존 동작).
+const backJs = fs.readFileSync(path.join(PROJECT, 'android/app/src/main/assets/back.js'), 'utf-8');
+const pressEsc = async () => {
+  await b.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27 });
+  await sleep(150);
+};
+const homeState = () => ev(`({ detail: !document.querySelector('#detail').hidden, title: document.querySelector('#detail-title')?.firstChild?.textContent ?? null, pins: [...document.querySelectorAll('#map .pin.selected')].map((p) => p.dataset.id).join(), scroll: document.querySelector('.panel').scrollTop })`);
+const surveyState = () => ev(`({ tab: document.querySelector('#tab-survey').getAttribute('aria-selected'), rows: [...document.querySelectorAll('#survey-list .survey-row.selected')].map((e) => e.dataset.id).join(), pins: [...document.querySelectorAll('#survey-map .pin.selected')].map((p) => p.dataset.id).join(), routes: document.querySelectorAll('#survey-list .survey-route:not([hidden])').length, homeFocus: document.activeElement?.id })`);
+const setup = async () => {
+  await prepare(b, { places, email: SURVEYOR, surveyUsers: [SURVEYOR], survey });
+  await b.waitFor(`!document.querySelector('#tabs').hidden`, 3000);
+  await ev(`document.querySelector('#place-list .group-head').click()`);
+  await sleep(100);
+  await ev(`__e2e.row('SW_02').click()`);
+  await sleep(200);
+  await ev(`document.querySelector('.panel').scrollTop = 20`);
+  await openSurvey();
+  await ev(`${row(7)}.querySelector('.survey-row-head').click()`);
+  await sleep(150);
+};
+await setup();
+const home0 = await homeState();
+check('(준비) 홈에서 SW_02를 골라 상세가 열려 있고, 답사 탭에서 7번 필지를 골랐음', home0.detail && home0.title === 'SW_02' && home0.pins === '2' && (await surveyState()).rows === '7', [home0, await surveyState()]);
+await pressEsc();
+let sv = await surveyState();
+let hs = await homeState();
+check('답사 탭 Esc 1번: 답사 고르기만 풀림(줄·핀 선택·자동 펼친 길찾기), 답사 탭 그대로, 홈 상세·고른 핀·스크롤은 그대로', sv.tab === 'true' && sv.rows === '' && sv.pins === '' && sv.routes === 0 && JSON.stringify(hs) === JSON.stringify(home0), { sv, hs, home0 });
+await pressEsc();
+sv = await surveyState();
+hs = await homeState();
+check('답사 탭 Esc 2번(고른 필지 없음): 홈 포인트 탭으로 돌아가고 초점이 홈 탭 단추로, 홈 상세는 열린 채 그대로', sv.tab === 'false' && sv.homeFocus === 'tab-home' && JSON.stringify(hs) === JSON.stringify(home0), { sv, hs });
+await pressEsc();
+hs = await homeState();
+check('홈 탭에서 Esc: 홈 상세가 닫힘(기존 동작 그대로)', !hs.detail && hs.pins === '', hs);
+
+// 입력 칸 안의 Esc는 무시
+await setup();
+await ev(`${row(7)}.querySelector('textarea').focus()`);
+await pressEsc();
+sv = await surveyState();
+hs = await homeState();
+check('답사 탭 메모 칸 안의 Esc는 무시됨(고르기·탭·홈 상세 그대로)', sv.tab === 'true' && sv.rows === '7' && hs.detail && hs.title === 'SW_02', { sv, hs });
+await ev(`${row(7)}.querySelector('select').focus()`);
+await pressEsc();
+check('답사 탭 결과 선택 칸 안의 Esc도 무시됨', (await surveyState()).rows === '7' && (await surveyState()).tab === 'true');
+
+// 안드로이드 [뒤로]: back.js를 페이지에서 그대로 실행
+await setup();
+const back = () => ev(backJs);
+let r1 = await back();
+await sleep(100);
+sv = await surveyState();
+hs = await homeState();
+check('[뒤로] 1번(back.js): true, 답사 고르기만 풀리고 홈 상세는 그대로', r1 === true && sv.tab === 'true' && sv.rows === '' && JSON.stringify(hs) === JSON.stringify(home0), { r1, sv, hs });
+const r2 = await back();
+await sleep(100);
+sv = await surveyState();
+hs = await homeState();
+check('[뒤로] 2번: true, 홈 포인트 탭으로 돌아가고 홈 상세는 그대로', r2 === true && sv.tab === 'false' && JSON.stringify(hs) === JSON.stringify(home0), { r2, sv, hs });
+const r3 = await back();
+await sleep(100);
+hs = await homeState();
+const r4 = await back();
+check('[뒤로] 3번(홈 탭): true, 홈 상세가 닫힘 / 4번: 닫을 것이 없어 false(앱이 내려감)', r3 === true && !hs.detail && r4 === false, { r3, hs, r4 });
+// 한계: 홈 상세가 닫힌 채 답사 탭에서 고른 필지가 있으면 back.js는 false를 돌려줘 앱이 내려간다(back.js가 #detail만 봄).
+await ev(`document.querySelector('#tab-survey').click()`);
+await sleep(100);
+await ev(`${row(7)}.querySelector('.survey-row-head').click()`);
+await sleep(100);
+check('(알려진 한계) 홈 상세가 닫힌 채 답사 탭의 [뒤로]: back.js는 false(APK의 back.js가 답사 탭을 모름)', (await back()) === false);
 
 check('콘솔 오류·예외 0건', b.errors.length === 0, b.errors);
 await finish(b);

@@ -484,6 +484,38 @@ function rowNode(p) {
 
 // ── 고르기: 목록 줄 ↔ 지도 핀 ─────────────────────────────
 
+// 고르기를 푼다: 줄 강조·핀 선택이 사라지고, 고르면서 자동으로 펼친 길찾기는 접힌다.
+function clearSelection() {
+  const id = S.selectedId;
+  if (id === null) return;
+  S.selectedId = null;
+  const r = rows.get(id);
+  r?.li.classList.remove('selected');
+  r?.head.setAttribute('aria-current', 'false');
+  if (S.autoRoute === id) {
+    S.autoRoute = null;
+    S.routes.delete(id);
+    if (r) renderRoute(id);
+  }
+  renderMap();
+}
+
+// Esc(안드로이드 앱의 [뒤로]도 이 키를 보낸다): 답사 탭에서는 고른 필지를 풀고, 고른 것이 없으면 홈 포인트 탭으로 돌아간다.
+// 가려진 홈 포인트 화면은 건드리지 않는다(detail-ui.js도 답사 탭이 열려 있으면 Esc를 무시한다).
+// 입력 칸(메모·결과·검색) 안의 Esc, 이미 다른 곳이 처리한 Esc, 펼쳐진 ☰ 메뉴가 있을 때는 아무것도 하지 않는다.
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || e.defaultPrevented || S.tab !== 'survey') return;
+  if (e.target instanceof Element && e.target.closest('input, textarea, select')) return;
+  if (document.querySelector('.topbar.menu-open')) return;
+  // 이 Esc는 여기서 끝낸다(홈 탭으로 바꾼 직후 detail-ui.js의 Esc 처리가 같은 키로 홈 상세를 닫지 않게).
+  e.stopImmediatePropagation();
+  if (S.selectedId !== null) clearSelection();
+  else {
+    showTab('home');
+    tabButtons.home.focus();
+  }
+});
+
 const REVEAL_GAP = 8;
 
 // 고른 줄을 목록 맨 위에 둔다(홈 포인트 detail-ui.js revealSelected와 같은 규칙). 애니메이션 없이 바로 옮긴다.
