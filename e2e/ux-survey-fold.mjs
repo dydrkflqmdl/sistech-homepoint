@@ -4,7 +4,9 @@
 //  (c) 새로고침·탭 전환·엑셀 올리기 뒤에도 펼침 유지(없어진 읍면만 정리), 로그아웃·다시 로그인 뒤에는 모두 접힘
 //  (d) 적던 글이 있는 줄이 든 묶음을 접어도 저장이 끝까지 감(줄을 지우지 않고 숨김)
 //  (e) 길찾기 아이콘 4개가 [길찾기] 단추 없이 한 줄(이름 글자 없음, aria-label, 48px, 아이콘 32px), 순서는 아이콘 → 결과 → 메모, PC 안내는 아이콘 줄 아래
-//  (f) 안드로이드 휴대폰: 아이콘마다 맞는 앱 주소가 열림, 안내 문구 없음  (g) 결과·메모 저장 요청 본문은 전과 같음
+//  (f) 안드로이드·iOS 휴대폰: 아이콘마다 맞는 앱 주소가 열림, 안내 문구 없음  (g) 결과·메모 저장 요청 본문은 전과 같음
+//  (h) 접힌 묶음 안에서 저장 실패·충돌이 나면 묶음이 펼쳐지고 머리에 "저장 안 됨 n"  (i) 다시 그려도 읍면 머리·줄 머리 초점 유지  (j) 키보드 Enter·Space로 묶음 접기·펼치기
+//  (k) 88필지(가짜 값)로 처음 그리는 시간·아이콘 요청 수
 // 값은 모두 가짜다(실명·실제 주소 없음).
 import fs from 'node:fs';
 import path from 'node:path';
@@ -177,23 +179,23 @@ const rowGeo = (id) => ev(`(() => { const li = ${row(id)}; const lr = li.getBoun
     icons: btns.map((x) => { const i = x.querySelector('img'); const q = i.getBoundingClientRect(); return { src: i.getAttribute('src'), alt: i.getAttribute('alt'), lazy: i.getAttribute('loading'), w: Math.round(q.width), h: Math.round(q.height), loaded: i.complete && i.naturalWidth === 96 }; }),
     group: { role: grp.getAttribute('role'), label: grp.getAttribute('aria-label'), text: grp.textContent }, oldBtn: li.querySelectorAll('.survey-route-button').length, hasRouteWord: [...li.querySelectorAll('button')].some((x) => x.textContent === '길찾기'),
     order: [head.top, meta.top, rs[0].top, sel.top, memo.top], selW: Math.round(sel.width), rowInner: Math.round(lr.width - 28), memoW: Math.round(memo.width), selH: Math.round(sel.height), selOpt: li.querySelector('select option').textContent,
-    note: note ? { text: note.textContent, id: note.id, top: Math.round(note.getBoundingClientRect().top), gridBottom: Math.round(grp.getBoundingClientRect().bottom), fs: getComputedStyle(note).fontSize, selTop: Math.round(sel.top) } : null, overflowX: document.documentElement.scrollWidth > innerWidth }; })()`);
+    note: note ? { text: note.textContent, id: note.id, cls: note.className, w: Math.round(note.getBoundingClientRect().width), h: Math.round(note.getBoundingClientRect().height) } : null, overflowX: document.documentElement.scrollWidth > innerWidth }; })()`);
 v = await rowGeo(1);
 check('(e) 줄 칸 순서(DOM): 머리 → 메타 → 길찾기 → 결과 선택 → 메모 → 저장 상태', v.kids.join() === 'survey-row-head,survey-meta,survey-route,survey-result,survey-memo,survey-status', v.kids);
 check('(e) 위에서 아래로: 머리 < 메타 < 아이콘 줄 < 결과 선택 < 메모', v.order.every((t, i, a) => i === 0 || t > a[i - 1]), v.order);
 check('(e) [길찾기] 단추·펼침 단추 없음, 앱 단추 4개: 카카오맵·네이버지도·카카오내비·티맵, 한 줄(top 하나)', v.oldBtn === 0 && !v.hasRouteWord && v.n === 4 && v.apps.join() === NAMES.join() && v.tops.length === 1, v);
 check('(e) 이름 글자 없음, aria-label=앱 이름, title로도 이름(PC에서 못 여는 앱은 안내 덧붙임)', v.texts.every((t) => t === '') && v.group.text === '' && v.labels.join() === LABELS.join() && v.titles.join() === `${LABELS[0]},${LABELS[1]},${LABELS[2]}: 휴대폰에서만 열 수 있습니다,${LABELS[3]}: 휴대폰에서만 열 수 있습니다`, { texts: v.texts, labels: v.labels, titles: v.titles });
-check('(e) 묶음은 role=group·aria-label=길찾기, 단추 높이 48px·폭 44px 이상·줄 안·가로 넘침 없음(390)', v.group.role === 'group' && v.group.label === '길찾기' && v.minH >= 48 && v.minW >= 44 && v.inside && !v.overflowX, { minH: v.minH, minW: v.minW, inside: v.inside });
+check('(e) 묶음은 role=group·aria-label="주소 길찾기"(줄마다 달라 화면 읽기에서 구분됨), 단추 높이 48px·폭 44px 이상·줄 안·가로 넘침 없음(390)', v.group.role === 'group' && v.group.label === '가나면 가짜리 1-1 길찾기' && v.minH >= 48 && v.minW >= 44 && v.inside && !v.overflowX, { minH: v.minH, minW: v.minW, inside: v.inside });
 check('(e) 아이콘은 단추 안에서 32px(꾸밈 alt="", loading=lazy), 앱마다 맞는 그림이고 실제로 불러와짐', v.icons.every((i, n) => i.src === `./icons/${NAMES[n]}.png` && i.alt === '' && i.lazy === 'lazy' && i.w === 32 && i.h === 32 && i.loaded), v.icons);
 check('(e) 결과 선택은 한 줄 전체 폭(줄 안쪽 폭)·높이 44px 이상·첫 항목 "결과 없음", 메모도 전체 폭', Math.abs(v.selW - v.rowInner) <= 2 && v.selH >= 44 && v.selOpt === '결과 없음' && Math.abs(v.memoW - v.rowInner) <= 2, v);
 check('(e) PC: 카카오내비·티맵만 꺼짐, 꺼진 단추는 안내 글을 가리킴(aria-describedby)', v.disabled.join() === 'false,false,true,true' && v.desc[0] === null && v.desc[2] === v.note?.id && v.desc[3] === v.note?.id, v);
-check('(e) PC 안내 "카카오내비·티맵은 휴대폰에서만 열 수 있습니다."가 아이콘 줄 아래·결과 선택 위에 작게(13px 이하)', v.note?.text === '카카오내비·티맵은 휴대폰에서만 열 수 있습니다.' && v.note.top >= v.note.gridBottom && v.note.top < v.note.selTop && parseFloat(v.note.fs) <= 13, v.note);
+check('(e) PC: 줄마다의 안내 글은 화면 읽기용(sr-only, 1px)으로만 남음', v.note?.text === '카카오내비·티맵은 휴대폰에서만 열 수 있습니다.' && /sr-only/.test(v.note.cls) && v.note.w <= 1 && v.note.h <= 1, v.note);
+v = await ev(`(() => { const shown = [...document.querySelectorAll('#survey-view .route-note')].filter((e) => { const r = e.getBoundingClientRect(); return r.width > 2 && r.height > 2; }); const n = shown[0]; const lg = document.querySelector('#survey-legend').getBoundingClientRect(); const g0 = document.querySelector('#survey-list .group-head').getBoundingClientRect();
+  return { count: shown.length, id: n?.id, text: n?.textContent, belowLegend: n && n.getBoundingClientRect().top >= lg.bottom, aboveList: n && n.getBoundingClientRect().bottom <= g0.top, fs: n && getComputedStyle(n).fontSize }; })()`);
+check('(e) PC: 눈에 보이는 안내는 목록 위(범례 아래)에 한 번만, 작게(13px 이하)', v.count === 1 && v.id === 'survey-phone-note' && v.text === '카카오내비·티맵은 휴대폰에서만 열 수 있습니다.' && v.belowLegend && v.aboveList && parseFloat(v.fs) <= 13, v);
 // 전체 줄: 24줄 모두 같은 구조
 v = await ev(`(() => [...document.querySelectorAll('#survey-list .survey-row')].map((li) => li.querySelectorAll('.survey-route .route-app').length + ':' + li.querySelectorAll('.survey-route-button').length + ':' + li.querySelectorAll('.route-note').length).join('|'))()`);
 check('(e) 24줄 모두 앱 단추 4개·옛 [길찾기] 0개·안내 1개', v === Array(24).fill('4:0:1').join('|'), v);
-const req = await ev(`performance.getEntriesByType('resource').filter((e) => /icons\\/(kakaomap|navermap|kakaonavi|tmap)\\.png/.test(e.name)).length`);
-check('(e) 88필지 같은 긴 목록에서도 아이콘 요청은 앱 수 안팎(그림 4개를 모든 줄이 함께 씀)', req <= 8, req);
-
 // 누르기: PC 카카오맵·네이버지도 웹 길찾기, 꺼진 단추는 무반응
 await ev(`window.__go = []; window.__opens = []; window.__e2eGo = (u) => window.__go.push(u); window.open = (...a) => { window.__opens.push(a); return null; }; 0`);
 await ev(`${row(1)}.querySelector('[data-app=kakaomap]').click(); ${row(1)}.querySelector('[data-app=navermap]').click(); ${row(1)}.querySelector('[data-app=tmap]').click(); ${row(1)}.querySelector('[data-app=kakaonavi]').click()`);
@@ -215,6 +217,106 @@ await b.waitFor(`__fake.calls.filter(c => c.name === 'save_survey').length === $
 s = await calls(b, 'save_survey');
 check('(g) 메모는 1초 뒤 저장(결과도 함께, base는 마지막으로 본 서버 값)', JSON.stringify(s[n1 + 1]) === JSON.stringify({ p_id: 5, p_result: '양파', p_memo: '메모 가짜', p_base_result: '양파', p_base_memo: '' }), s[n1 + 1]);
 await b.waitFor(`${row(5)}.querySelector('.survey-saved')`, 3000);
+
+// ── (h) 접힌 묶음 안에서 저장 실패·충돌 ──
+const serverEdit = (id, patch) => ev(`(() => { const s = JSON.parse(localStorage.getItem('__fake_survey')); Object.assign(s.rows.find(r => r.id === ${id}), ${JSON.stringify(patch)}); localStorage.setItem('__fake_survey', JSON.stringify(s)); })()`);
+const typeMemo = (id, text, leave = false) => ev(`(() => { const t = ${row(id)}.querySelector('textarea'); t.value = ${JSON.stringify(text)}; t.dispatchEvent(new Event('input', { bubbles: true })); ${leave ? `t.dispatchEvent(new Event('change', { bubbles: true }));` : ''} })()`);
+const headClick = (i) => ev(`document.querySelectorAll('#survey-list .group-head')[${i}].click()`);
+const unsavedTexts = () => ev(`[...document.querySelectorAll('#survey-list .group-unsaved')].map((e) => e.textContent)`);
+const seen = (id, sel) => ev(`(() => { const e = ${row(id)}.querySelector(${JSON.stringify(sel)}); return !!e && e.getBoundingClientRect().height > 0; })()`);
+await prepare(b, { places, email: SURVEYOR, surveyUsers: [SURVEYOR], survey });
+await b.waitFor(`!document.querySelector('#tabs').hidden`, 3000);
+await openSurvey(b);
+check('(h) (준비) 모두 접힌 상태에서 시작, 머리에 "저장 안 됨" 표시 없음', JSON.stringify(await heads(b)) === '[false,false,false]' && (await unsavedTexts()).every((t) => t === ''));
+await headClick(0);
+await ev(`__fake.failNext({ name: 'save_survey', status: 400, code: 'P0001', message: '저장 시험 오류' })`);
+await typeMemo(2, '실패할 메모');
+await headClick(0); // 입력 중에 접음
+const scroll0 = await ev(`document.querySelector('#survey-panel').scrollTop`);
+v = { heads: await heads(b), unsaved: await unsavedTexts(), btn: await ev(`document.querySelector('#survey-list .group-head').textContent`) };
+check('(h) 입력 중에 접으면 머리에 "저장 안 됨 1"(접힌 채), 다른 읍면 머리에는 없음', v.heads.join() === 'false,false,false' && v.unsaved.join('|') === '저장 안 됨 1||' && /저장 안 됨 1/.test(v.btn), v);
+await b.waitFor(`${row(2)}.querySelector('.survey-error')`, 3000);
+v = { heads: await heads(b), err: await seen(2, '.survey-error'), retry: await seen(2, '.survey-retry'), unsaved: await unsavedTexts(), scroll: await ev(`document.querySelector('#survey-panel').scrollTop`), focus: await ev(`document.activeElement?.tagName`), toast: await ev(`document.querySelector('#toast').textContent`) };
+check('(h) 저장 실패가 나면 접혀 있던 묶음이 저절로 펼쳐지고 줄의 "저장 안 됨: …"·[다시 저장]이 보임, 알림도 뜸', v.heads.join() === 'true,false,false' && v.err && v.retry && /저장하지 못했습니다/.test(v.toast), v);
+check('(h) 머리 표시는 실패 줄 1개(저장 안 됨 1), 스크롤·초점은 옮기지 않음', v.unsaved.join('|') === '저장 안 됨 1||' && v.scroll === scroll0 && v.focus === 'BODY', v);
+await ev(`${row(2)}.querySelector('.survey-retry').click()`);
+await b.waitFor(`${row(2)}.querySelector('.survey-saved')`, 3000);
+v = { heads: await heads(b), unsaved: await unsavedTexts() };
+check('(h) [다시 저장]으로 저장되면 머리 표시가 사라지고 묶음은 펼친 채', v.unsaved.every((t) => t === '') && v.heads.join() === 'true,false,false', v);
+// 충돌
+await serverEdit(3, { memo: '서버가 먼저 바뀜', result_by_name: '다른이', result_at: new Date().toISOString() });
+await headClick(0); // 접음
+await typeMemo(3, '내가 친 메모', true);
+await b.waitFor(`${row(3)}.querySelector('.survey-conflict')`, 3000);
+v = { heads: await heads(b), box: await seen(3, '.survey-conflict'), btns: await seen(3, '.survey-keep-mine'), unsaved: await unsavedTexts() };
+check('(h) 접힌 묶음에서 충돌이 나면 묶음이 펼쳐지고 충돌 안내·단추가 보이며 머리에 "저장 안 됨 1"', v.heads.join() === 'true,false,false' && v.box && v.btns && v.unsaved.join('|') === '저장 안 됨 1||', v);
+await ev(`${row(3)}.querySelector('.survey-take-latest').click()`);
+await sleep(100);
+check('(h) [서버 값 쓰기] 뒤 머리 표시가 사라짐', (await unsavedTexts()).every((t) => t === ''));
+// 올리기·내려받기가 막힐 때 해당 줄의 묶음을 펼친다
+await ev(`__fake.failNext({ name: 'save_survey', status: 400, code: 'P0001', message: '저장 시험 오류' })`);
+await typeMemo(4, '막히는 메모', true);
+await b.waitFor(`${row(4)}.querySelector('.survey-error')`, 3000);
+await headClick(0); // 사람이 접음
+check('(h) (준비) 실패 줄이 든 묶음을 접어 둠, 머리에 "저장 안 됨 1"', (await heads(b)).join() === 'false,false,false' && (await unsavedTexts()).join('|') === '저장 안 됨 1||');
+const dl0 = (await calls(b, 'list_survey')).length;
+await ev(`document.querySelector('#survey-download').click()`);
+await b.waitFor(`!document.querySelector('#survey-download').disabled && ${row(4)}.getBoundingClientRect().height > 0`, 4000);
+v = { heads: await heads(b), toast: await ev(`document.querySelector('#toast').textContent`), err: await seen(4, '.survey-error'), lists: (await calls(b, 'list_survey')).length - dl0 };
+check('(h) [엑셀 내려받기]가 저장 못 한 글 때문에 막히면 그 줄의 묶음이 펼쳐져 안내가 보이고 목록·파일 요청은 없음', v.heads.join() === 'true,false,false' && /저장하지 못한 답사 결과/.test(v.toast) && v.err && v.lists === 0, v);
+await ev(`${row(4)}.querySelector('.survey-retry').click()`);
+await b.waitFor(`${row(4)}.querySelector('.survey-saved')`, 3000);
+
+// ── (i) 다시 그려도 읍면 머리·줄 머리에 초점이 남는다 ──
+const reloadAndWait = async () => {
+  const n = (await calls(b, 'list_survey')).length;
+  await ev(`document.querySelector('#survey-reload').click()`);
+  await b.waitFor(`__fake.calls.filter(c => c.name === 'list_survey').length === ${n + 1} && !document.querySelector('#survey-reload').disabled`, 3000);
+};
+await ev(`document.querySelectorAll('#survey-list .group-head')[1].focus()`);
+await reloadAndWait();
+v = await ev(`({ active: document.activeElement?.className, text: document.activeElement?.textContent, idx: [...document.querySelectorAll('#survey-list .group-head')].indexOf(document.activeElement) })`);
+check('(i) 목록을 다시 받아 그려도 초점이 있던 읍면 머리(마바면)에 그대로', v.active === 'group-head' && v.idx === 1 && /마바면/.test(v.text), v);
+await ev(`${row(5)}.querySelector('.survey-row-head').focus()`);
+await reloadAndWait();
+check('(i) 줄 머리(5번)에 있던 초점도 그대로', await ev(`document.activeElement === ${row(5)}.querySelector('.survey-row-head')`));
+
+// ── (j) 키보드: Enter·Space로 묶음 머리 펼치기·접기 ──
+const press = async (k, code, vk, text) => {
+  await b.send('Input.dispatchKeyEvent', { type: 'keyDown', key: k, code, windowsVirtualKeyCode: vk, text });
+  await b.send('Input.dispatchKeyEvent', { type: 'keyUp', key: k, code, windowsVirtualKeyCode: vk });
+  await sleep(120);
+};
+await ev(`document.querySelectorAll('#survey-list .group-head')[2].focus()`);
+await press('Enter', 'Enter', 13, '\r');
+check('(j) 머리에서 Enter: 펼침(다라면), 초점 그대로', (await heads(b))[2] === true && (await ev(`document.activeElement === document.querySelectorAll('#survey-list .group-head')[2]`)));
+await press('Enter', 'Enter', 13, '\r');
+check('(j) Enter 한 번 더: 접힘', (await heads(b))[2] === false);
+await press(' ', 'Space', 32, ' ');
+check('(j) Space: 펼침', (await heads(b))[2] === true);
+await press(' ', 'Space', 32, ' ');
+check('(j) Space 한 번 더: 접힘, 초점 그대로', (await heads(b))[2] === false && (await ev(`document.activeElement === document.querySelectorAll('#survey-list .group-head')[2]`)));
+
+// ── (k) 88필지(가짜 값): 처음 그리는 시간과 아이콘 요청 ──
+const big = [];
+for (const [sigun, eup, code] of [['서산시', '가나면', '44210'], ['서산시', '마바면', '44210'], ['태안군', '다라면', '44825'], ['태안군', '바사면', '44825']]) {
+  for (let k = 0; k < 22; k++) {
+    const n = big.length + 1;
+    big.push({ sigun, eupmyeon: eup, seq: k + 1, priority: PRI[n % 4], address: `가짜리 ${n}-${n}`, pnu: `${code}250211${String(n).padStart(8, '0')}`, area: 100 + n, jimok: '전', uncult: null, team1: null, team2: null, other_crop: null, home: 'H01', home_km: 1, lat: 36.5 + n / 200, lng: 126.2 + n / 200, photo: null, result: null, memo: '' });
+  }
+}
+await prepare(b, { places, email: SURVEYOR, surveyUsers: [SURVEYOR], survey: big });
+await b.waitFor(`!document.querySelector('#tabs').hidden`, 3000);
+const ms = await ev(`new Promise((res) => { const t0 = performance.now(); document.querySelector('#tab-survey').click(); const iv = setInterval(() => { if (document.querySelectorAll('#survey-list .survey-row').length === 88) { clearInterval(iv); res(Math.round(performance.now() - t0)); } }, 5); })`);
+console.log(`[기록] 88필지 처음 그리기(탭 열기 → 목록 88줄 생김, 가짜 서버): ${ms}ms`);
+const iconReq = () => ev(`performance.getEntriesByType('resource').filter((e) => /icons\\/(kakaomap|navermap|kakaonavi|tmap)\\.png/.test(e.name)).length`);
+await sleep(300);
+v = { imgs: await ev(`document.querySelectorAll('#survey-list .route-icon').length`), req: await iconReq(), heads: await heads(b) };
+check(`(k) 88필지: 처음 그리기 ${ms}ms(3초 안), 아이콘 이미지 352개가 있어도 묶음이 모두 접혀 있는 동안 아이콘 요청은 앱 수 안팎(8 이하)`, ms < 3000 && v.imgs === 352 && v.req <= 8 && v.heads.every((x) => !x), { ms, ...v });
+await ev(`document.querySelectorAll('#survey-list .group-head').forEach((e) => e.click())`);
+await b.waitFor(`[...document.querySelectorAll('#survey-list .route-icon')].every((i) => i.complete)`, 6000).catch(() => {});
+v = { req: await iconReq(), loaded: await ev(`[...document.querySelectorAll('#survey-list .route-icon')].filter((i) => i.naturalWidth === 96).length`) };
+check('(k) 88필지를 모두 펼친 뒤에도 아이콘 요청은 8 이하(같은 그림 4개를 모든 줄이 함께 씀), 352개 모두 그려짐', v.req <= 8 && v.loaded === 352, v);
 
 // ── 사진: (b) 한 읍면만 펼친 상태, (c) 필지를 고른 상태 ──
 await b.setViewport(390, 844, true);
@@ -261,8 +363,8 @@ await openSurvey(m);
 check('(f) 안드로이드: 처음에는 모두 접힘', JSON.stringify(await heads(m)) === '[false,false,false]');
 await m.ev(`document.querySelectorAll('#survey-list .group-head')[0].click()`);
 await m.waitFor(`[...document.querySelectorAll('#survey-list .survey-items:not([hidden]) .route-icon')].every((i) => i.complete)`, 5000).catch(() => {});
-const mv = await m.ev(`(() => { const li = ${row(1)}; const btns = [...li.querySelectorAll('.route-app')]; return { disabled: btns.map((x) => x.disabled), note: li.querySelector('.route-note')?.textContent ?? null, tops: new Set(btns.map((x) => Math.round(x.getBoundingClientRect().top))).size, minH: Math.round(Math.min(...btns.map((x) => x.getBoundingClientRect().height))), titles: btns.map((x) => x.title) }; })()`);
-check('(f) 안드로이드: 앱 4개 모두 켜짐·안내 문구 없음·한 줄·48px 이상·title은 앱 이름만', mv.disabled.join() === 'false,false,false,false' && mv.note === null && mv.tops === 1 && mv.minH >= 48 && mv.titles.join() === LABELS.join(), mv);
+const mv = await m.ev(`(() => { const li = ${row(1)}; const btns = [...li.querySelectorAll('.route-app')]; return { disabled: btns.map((x) => x.disabled), note: li.querySelector('.route-note')?.textContent ?? null, phoneNoteHidden: document.querySelector('#survey-phone-note').hidden, visibleNotes: [...document.querySelectorAll('#survey-view .route-note')].filter((e) => e.getBoundingClientRect().width > 2).length, tops: new Set(btns.map((x) => Math.round(x.getBoundingClientRect().top))).size, minH: Math.round(Math.min(...btns.map((x) => x.getBoundingClientRect().height))), titles: btns.map((x) => x.title) }; })()`);
+check('(f) 안드로이드: 앱 4개 모두 켜짐·안내 문구 없음·한 줄·48px 이상·title은 앱 이름만', mv.disabled.join() === 'false,false,false,false' && mv.note === null && mv.phoneNoteHidden && mv.visibleNotes === 0 && mv.tops === 1 && mv.minH >= 48 && mv.titles.join() === LABELS.join(), mv);
 const CATCH = `window.__go = []; window.__opens = []; window.__e2eGo = (u) => window.__go.push(u); window.open = (...a) => { window.__opens.push(a); return null; }; window.__navi = window.__navi ? [] : undefined; 0`;
 const parseIntent = (u) => {
   const mm = u.match(/^intent:\/\/(.*)#Intent;(.*);end$/);
@@ -289,8 +391,28 @@ await sleep(2000);
 // 앱이 안 열렸을 때 안내(1.5초 뒤)는 아이콘 줄 아래에 뜨고, 결과 선택 위에 있음
 await m.ev(`${CATCH}; ${row(1)}.querySelector('[data-app=tmap]').click(); 0`);
 await m.waitFor(`!!${row(1)}.querySelector('.route-help')`, 4000).catch(() => {});
-const help = await m.ev(`(() => { const li = ${row(1)}; const h = li.querySelector('.route-help'); if (!h) return null; const g = li.querySelector('.route-actions').getBoundingClientRect(); const s = li.querySelector('select').getBoundingClientRect(); const a = h.querySelector('a').getBoundingClientRect(); return { text: h.textContent, below: h.getBoundingClientRect().top >= g.bottom, aboveSelect: h.getBoundingClientRect().bottom <= s.top, a44: a.height >= 44 || h.getBoundingClientRect().height >= 20 }; })()`);
-check('(f) 앱이 안 열리면 안내 한 줄이 아이콘 줄 아래·결과 선택 위에 뜸(티맵: 플레이스토어에서 티맵 받기)', help?.below && help.aboveSelect && /플레이스토어에서 티맵 받기/.test(help.text), help);
+const help = await m.ev(`(() => { const li = ${row(1)}; const h = li.querySelector('.route-help'); if (!h) return null; const g = li.querySelector('.route-actions').getBoundingClientRect(); const s = li.querySelector('select').getBoundingClientRect(); const a = h.querySelector('a').getBoundingClientRect(); return { text: h.textContent, below: h.getBoundingClientRect().top >= g.bottom, aboveSelect: h.getBoundingClientRect().bottom <= s.top, a44: a.height >= 44 && a.top >= g.bottom }; })()`);
+check('(f) 앱이 안 열리면 안내 한 줄이 아이콘 줄 아래·결과 선택 위에 뜸(티맵: 플레이스토어에서 티맵 받기, 링크 44px 이상)', help?.below && help.aboveSelect && help.a44 && /플레이스토어에서 티맵 받기/.test(help.text), help);
 await m.shot('ux-survey-fold-android-390');
 check('콘솔 오류·예외 0건(안드로이드 쪽)', m.errors.length === 0, m.errors);
-await finish(m);
+await m.close();
+
+// ═══ iOS 휴대폰 UA: 안내 없음, 아이콘 4개, 앱 주소 ═══
+const IOS_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1';
+const io = await launch('ux-survey-fold-ios', { viewport: [390, 844, true] });
+await io.send('Emulation.setUserAgentOverride', { userAgent: IOS_UA });
+await prepare(io, { places, email: SURVEYOR, surveyUsers: [SURVEYOR], survey });
+await io.waitFor(`!document.querySelector('#tabs').hidden`, 3000);
+await openSurvey(io);
+await io.ev(`document.querySelectorAll('#survey-list .group-head')[0].click()`);
+await io.waitFor(`[...document.querySelectorAll('#survey-list .survey-items:not([hidden]) .route-icon')].every((i) => i.complete)`, 5000).catch(() => {});
+const iv = await io.ev(`(() => { const li = ${row(1)}; const btns = [...li.querySelectorAll('.route-app')]; const rs = btns.map((x) => x.getBoundingClientRect()); return { n: btns.length, disabled: btns.map((x) => x.disabled), titles: btns.map((x) => x.title), labels: btns.map((x) => x.getAttribute('aria-label')), note: li.querySelector('.route-note')?.textContent ?? null, phoneNoteHidden: document.querySelector('#survey-phone-note').hidden, visibleNotes: [...document.querySelectorAll('#survey-view .route-note')].filter((e) => e.getBoundingClientRect().width > 2).length, tops: new Set(rs.map((r) => Math.round(r.top))).size, minH: Math.round(Math.min(...rs.map((r) => r.height))), inside: rs.every((r) => r.right <= innerWidth && r.left >= 0), grp: li.querySelector('.route-actions').getAttribute('aria-label'), overflowX: document.documentElement.scrollWidth > innerWidth }; })()`);
+check('(f) iOS: 아이콘 4개 모두 켜짐·한 줄·48px 이상·화면 안, 안내(목록 위·줄마다) 없음, title은 앱 이름만, 묶음 aria-label은 "주소 길찾기"',
+  iv.n === 4 && iv.disabled.join() === 'false,false,false,false' && iv.tops === 1 && iv.minH >= 48 && iv.inside && !iv.overflowX && iv.note === null && iv.phoneNoteHidden && iv.visibleNotes === 0 && iv.titles.join() === LABELS.join() && iv.labels.join() === LABELS.join() && iv.grp === '가나면 가짜리 1-1 길찾기', iv);
+await io.ev(`window.__go = []; window.__opens = []; window.__e2eGo = (u) => window.__go.push(u); window.open = (...a) => { window.__opens.push(a); return null; }; 0`);
+await io.ev(`${row(1)}.querySelector('[data-app=kakaomap]').click()`);
+await sleep(300);
+const gi = await io.ev(`({ go: window.__go, opens: window.__opens })`);
+check('(f) iOS 카카오맵 아이콘: 이 필지의 위도·경도로 kakaomap 앱 주소를 한 번 엶', gi.go.length === 1 && gi.go[0] === `kakaomap://route?ep=${t1.lat},${t1.lng}&by=car` && gi.opens.length === 0, gi);
+check('콘솔 오류·예외 0건(iOS 쪽)', io.errors.length === 0, io.errors);
+await finish(io);

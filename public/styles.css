@@ -2798,6 +2798,27 @@ body.dragging .drop-overlay {
   grid-template-columns: repeat(4, minmax(0, 1fr));
 }
 
+/* 목록 위에 한 번만 보이는 PC 안내 */
+.survey-phone-note {
+  margin: 0;
+}
+
+.survey-phone-note[hidden] {
+  display: none;
+}
+
+/* 접힌 묶음 머리에서도 보이는 "저장 안 됨 n" */
+.group-unsaved {
+  flex: none;
+  color: var(--danger);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.group-unsaved:empty {
+  display: none;
+}
+
 .route-app.icon-only {
   min-height: 48px;
   padding: 0;

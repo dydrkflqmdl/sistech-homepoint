@@ -39,6 +39,8 @@ const lastPan = (m) => ev(`(() => { const p = ${m}.__calls.filter((x) => x[0] ==
 const pins = (root) => ev(`[...document.querySelectorAll('${root} .pin')].map((p) => ({ id: p.dataset.id, label: p.getAttribute('aria-label'), sel: p.classList.contains('selected'), fill: p.querySelector('.pin-shape path')?.getAttribute('fill'), name: p.querySelector('.name-label')?.textContent }))`);
 const row = (id) => `document.querySelector('#survey-list [data-id="${id}"]')`;
 const rowState = (id) => ev(`(() => { const li = ${row(id)}; const panel = document.querySelector('#survey-panel'); return { sel: li.classList.contains('selected'), cur: li.querySelector('.survey-row-head').getAttribute('aria-current'), open: !li.closest('.survey-items').hidden, icons: li.querySelectorAll('.survey-route .route-app').length, top: Math.round(li.getBoundingClientRect().top - panel.getBoundingClientRect().top), focus: document.activeElement === li.querySelector('.survey-row-head') }; })()`);
+// 줄 머리를 사람이 누르는 길로 누른다: 줄이 접힌 읍면 안에 있으면 먼저 읍면 머리를 눌러 펼친다.
+const clickRowHead = (id) => ev(`(() => { const li = ${row(id)}; const ul = li.closest('.survey-items'); if (ul.hidden) ul.closest('.survey-group').querySelector('.group-head').click(); li.querySelector('.survey-row-head').click(); })()`);
 const openSurvey = async () => {
   await ev(`document.querySelector('#tab-survey').click()`);
   await b.waitFor(`document.querySelectorAll('#survey-list .survey-row').length === ${N} && document.querySelectorAll('#survey-map .pin').length === ${N}`, 5000);
@@ -117,13 +119,13 @@ check('가까이 오면 이름표가 다시 보임', !(await ev(`document.queryS
 
 // ── (c) 목록 ↔ 지도 ──
 const target = (n) => survey[n - 1];
-await ev(`${row(7)}.querySelector('.survey-row-head').click()`);
+await clickRowHead(7);
 await sleep(100);
 let st = await rowState(7);
 let sel = (await pins('#survey-map')).filter((p) => p.sel).map((p) => p.id);
 const pan7 = await lastPan(smap);
 const level = await ev(`${smap}.level`);
-check('(c) 접힌 읍면의 목록 줄(7번)을 고르면 읍면이 펼쳐지고 줄이 강조(.selected·aria-current)됨(길찾기 아이콘 4개는 늘 있음)', st.sel && st.cur === 'true' && st.open && st.icons === 4, st);
+check('(c) 읍면 머리를 눌러 펼친 뒤 목록 줄(7번)을 누르면 줄이 강조(.selected·aria-current)됨(길찾기 아이콘 4개는 늘 있음)', st.sel && st.cur === 'true' && st.open && st.icons === 4, st);
 check('(c) 지도가 그 필지로 옮겨 가고(panTo) 4단계까지 다가가며, 그 핀만 선택 모양', near(pan7, [target(7).lat, target(7).lng]) && level === 4 && sel.join() === '7', { pan7, level, sel });
 check('(c) 홈 지도는 움직이지 않음(홈 panTo 없음)', (await mapInfo(hmap)).pans === 0);
 check('(c) 고른 줄이 목록 맨 위(패널 위 끝에서 8px 안팎)로 스크롤됨', Math.abs(st.top - 8) <= 2, st);
@@ -152,7 +154,7 @@ await ev(`${row(9)}.querySelector('select').dispatchEvent(new MouseEvent('click'
 await ev(`${row(9)}.querySelector('textarea').dispatchEvent(new MouseEvent('click', { bubbles: true }))`);
 check('(c) 줄의 결과·메모 칸을 눌러도 필지를 새로 고르지 않음(지도가 안 움직임)', (await mapInfo(smap)).pans === panBefore && !(await rowState(9)).sel);
 // 다른 필지를 골라도 길찾기 아이콘은 모든 줄에 그대로(고르기로 펼치고 접는 길찾기는 없다)
-await ev(`${row(12)}.querySelector('.survey-row-head').click()`);
+await clickRowHead(12);
 await sleep(80);
 check('(c) 다른 필지(12번)를 골라도 9번 줄의 길찾기 아이콘 4개는 그대로', (await rowState(9)).icons === 4 && (await rowState(12)).icons === 4 && (await rowState(12)).sel && !(await rowState(15)).sel);
 
@@ -229,7 +231,7 @@ check('(i) 홈 포인트 탭에 xlsx를 놓으면 답사 올리기로 가지 않
 // ── (f) 휴대폰 390×844 ──
 await ev(`document.querySelector('#tab-survey').click()`);
 await sleep(150);
-await ev(`${row(4)}.querySelector('.survey-row-head').click()`);
+await clickRowHead(4);
 await sleep(150);
 const geo = () => ev(`(() => { const r = (s) => document.querySelector(s).getBoundingClientRect(); const V = r('#survey-view'), M = r('#survey-map-area'), H = r('#survey-sheet-handle'), P = r('#survey-panel'), HH = r('#sheet-handle');
   const view = document.querySelector('#survey-view');
@@ -271,7 +273,7 @@ const wide = await ev(`(() => { const r = (s) => document.querySelector(s).getBo
 check('(f) 1280×820: 왼쪽 목록(400px)·오른쪽 지도(홈 포인트와 같은 배치), 높이 조절 바 없음, 가로 넘침 없음', wide.panelLeft === 0 && wide.panelW === 400 && wide.mapLeft === 400 && wide.mapW === 1280 - 400 && wide.mapH === wide.viewH && wide.handleH === 0 && wide.homePanelW === 400 && wide.homeMapLeft === 400 && !wide.overflowX, wide);
 v = await headGeo();
 check('(f) 1280: 줄 머리 누르는 영역 44px 이상, 주소 아래 간격 12px 이하', v.minHead >= 44 && v.gap <= 12 && v.gap >= 0, v);
-await ev(`${row(4)}.querySelector('.survey-row-head').click()`);
+await clickRowHead(4);
 await sleep(150);
 await spreadPins();
 await sleep(400); // 알림 칸이 투명해지는 전환(0.15초)이 끝난 뒤 찍는다
@@ -345,7 +347,7 @@ const setup = async () => {
   await sleep(200);
   await ev(`document.querySelector('.panel').scrollTop = 20`);
   await openSurvey();
-  await ev(`${row(7)}.querySelector('.survey-row-head').click()`);
+  await clickRowHead(7);
   await sleep(150);
 };
 await setup();
@@ -395,7 +397,7 @@ check('[뒤로] 3번(홈 탭): true, 홈 상세가 닫힘 / 4번: 닫을 것이 
 // 한계: 홈 상세가 닫힌 채 답사 탭에서 고른 필지가 있으면 back.js는 false를 돌려줘 앱이 내려간다(back.js가 #detail만 봄).
 await ev(`document.querySelector('#tab-survey').click()`);
 await sleep(100);
-await ev(`${row(7)}.querySelector('.survey-row-head').click()`);
+await clickRowHead(7);
 await sleep(100);
 check('(알려진 한계) 홈 상세가 닫힌 채 답사 탭의 [뒤로]: back.js는 false(APK의 back.js가 답사 탭을 모름)', (await back()) === false);
 
