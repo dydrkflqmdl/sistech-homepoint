@@ -1,6 +1,6 @@
 // 답사 탭에서 머리글·올리기 경로(1차 재작업):
-//  (A) 답사 탭을 연 채 머리글의 [CSV 가져오기]·[계정 관리]를 누르면(휴대폰 ☰ 메뉴·넓은 화면 둘 다) 홈 포인트로 돌아와 창이 실제로 보임
-//      (.layout이 visibility: hidden이라 창이 안 보이던 문제). [내보내기] 메뉴는 답사 탭에서도 보임.
+//  (A) 답사 탭이 열려 있는 동안 머리글의 [CSV 가져오기]·[내보내기]는 보이지 않고(휴대폰 ☰ 안도), 홈 포인트로 돌아오면 다시 보임.
+//      [계정 관리]는 남아 홈 포인트로 바꿔 열고 창이 실제로 보임. 열려 있던 [내보내기] 메뉴는 답사 탭으로 가면 닫힘.
 //  (B) 올리기는 "1차 답사" 시트만 읽음(다른 시트가 열 상한을 넘어도 올라감), 파일에 없는 선택 열이 있으면 확인 창에 그 열 이름과 "기존 값은 비워집니다".
 //  (C) 올리기 전 저장을 기다리는 사이 로그아웃·재로그인해도 [올리는 중…]이 잠긴 채 남거나 앞 사람의 오류·확인 창이 뜨지 않음.
 //  (D) 목록을 받는 중·올리는 중이라 바로 다시 받지 못해도 [버리고 목록 새로 받기]는 그 줄을 서버 값으로 되돌림.
@@ -45,12 +45,19 @@ const openSurvey = async (opts = {}) => {
 };
 
 // ── (A) 머리글 동작 ──
+// 장소 데이터를 다루는 [CSV 가져오기]·[내보내기]는 답사 탭이 열려 있는 동안 보이지 않고(휴대폰 ☰ 안도), 홈 포인트로 돌아오면 다시 보인다.
+// [계정 관리]·로그아웃은 남고, [계정 관리]는 홈 포인트로 바꿔 열어 창이 실제로 보인다.
+const shownNow = (sel) => ev(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); return !!el && !el.hidden && el.checkVisibility({ visibilityProperty: true }) && el.getBoundingClientRect().height > 0; })()`);
+const placeButtons = async () => ({ imp: await shownNow('#import-button'), exp: await shownNow('#export-button'), acc: await shownNow('#accounts-button'), out: await shownNow('#logout-button') });
 await openSurvey();
 let v = { tab: await tabState(), layout: await ev(`getComputedStyle(document.querySelector('.layout')).visibility`) };
 check('(준비) 답사 탭이 열려 있고 홈 포인트 화면(.layout)은 가려져 있음', v.tab.survey === 'true' && v.tab.open && v.layout === 'hidden', v);
 
-// 휴대폰: ☰ 메뉴 → [계정 관리]
+// 휴대폰: ☰ 메뉴 안
 await ev(`document.querySelector('#menu-button').click()`);
+v = await placeButtons();
+check('휴대폰 답사 탭 ☰ 메뉴: [CSV 가져오기]·[내보내기]는 없고 [계정 관리]·로그아웃은 있음', !v.imp && !v.exp && v.acc && v.out, v);
+await b.shot('ux-survey-header-menu-390');
 await ev(`document.querySelector('#accounts-button').click()`);
 await b.waitFor(`document.querySelector('#accounts-panel input[data-survey-user]')`, 3000);
 v = { tab: await tabState(), panel: await shown('#accounts-panel') };
@@ -58,47 +65,37 @@ check('휴대폰 ☰ → [계정 관리]: 홈 포인트 탭으로 돌아오고 �
 await b.shot('ux-survey-header-accounts-390');
 await ev(`document.querySelector('#accounts-close').click()`);
 await sleep(200);
-
-// 휴대폰: ☰ 메뉴 → [CSV 가져오기] (파일을 고르면 창이 뜬다)
-await ev(`document.querySelector('#tab-survey').click()`);
 await ev(`document.querySelector('#menu-button').click()`);
-await ev(`document.querySelector('#import-button').click()`);
-await b.setFiles('#csv-input', [Q1_CSV]);
-await b.waitFor(`!document.querySelector('#import-panel').hidden`, 3000);
-v = { tab: await tabState(), panel: await shown('#import-panel') };
-check('휴대폰 ☰ → [CSV 가져오기]: 파일을 고르면 홈 포인트 탭으로 돌아오고 가져오기 창이 실제로 보임', v.tab.home === 'true' && !v.tab.open && v.tab.view && okShown(v.panel), v);
-await b.shot('ux-survey-header-import-390');
-
-// 파일 고르기를 취소하면(change가 안 오면) 답사 탭에 그대로 있음
-await ev(`document.querySelector('#tab-survey').click()`);
+v = await placeButtons();
+check('휴대폰 홈 포인트 탭 ☰ 메뉴: [CSV 가져오기]·[내보내기]가 다시 보임', v.imp && v.exp && v.acc && v.out, v);
 await ev(`document.querySelector('#menu-button').click()`);
-await ev(`document.querySelector('#import-button').click()`);
-await sleep(200);
-check('[CSV 가져오기]를 눌러도 파일을 고르지 않으면 답사 탭에 그대로 있음', (await tabState()).survey === 'true');
 
-// 넓은 화면
+// 열려 있던 [내보내기] 메뉴는 답사 탭으로 옮겨 가면 닫힌다.
 await b.setViewport(1280, 800, false);
 await sleep(300);
+v = await placeButtons();
+check('넓은 화면 홈 포인트 탭: [CSV 가져오기]·[내보내기]·[계정 관리]·로그아웃이 모두 보임', v.imp && v.exp && v.acc && v.out, v);
+await ev(`document.querySelector('#export-button').click()`);
+check('(준비) [내보내기] 메뉴가 열려 있음', (await shown('#export-menu'))?.visible === true);
+await ev(`document.querySelector('#tab-survey').click()`);
+await sleep(200);
+v = { ...(await placeButtons()), menu: await ev(`document.querySelector('#export-menu').hidden`), tab: await tabState() };
+check('넓은 화면 답사 탭: [CSV 가져오기]·[내보내기]가 사라지고(열려 있던 메뉴도 닫힘) [계정 관리]·로그아웃은 남음', !v.imp && !v.exp && v.acc && v.out && v.menu && v.tab.survey === 'true', v);
+await b.shot('ux-survey-header-survey-1280');
 await ev(`document.querySelector('#accounts-button').click()`);
 await b.waitFor(`document.querySelector('#accounts-panel input[data-survey-user]')`, 3000);
 v = { tab: await tabState(), panel: await shown('#accounts-panel') };
 check('넓은 화면 [계정 관리]: 홈 포인트 탭으로 돌아오고 창이 실제로 보임', v.tab.home === 'true' && !v.tab.open && okShown(v.panel), v);
 await ev(`document.querySelector('#accounts-close').click()`);
 await sleep(200);
-await ev(`document.querySelector('#tab-survey').click()`);
+v = await placeButtons();
+check('홈 포인트로 돌아오면 [CSV 가져오기]·[내보내기]가 다시 보이고 [CSV 가져오기]로 가져오기 창이 열림', v.imp && v.exp, v);
 await ev(`document.querySelector('#import-button').click()`);
 await b.setFiles('#csv-input', [Q1_CSV]);
 await b.waitFor(`!document.querySelector('#import-panel').hidden`, 3000);
 v = { tab: await tabState(), panel: await shown('#import-panel') };
-check('넓은 화면 [CSV 가져오기]: 홈 포인트 탭으로 돌아오고 창이 실제로 보임', v.tab.home === 'true' && !v.tab.open && okShown(v.panel), v);
+check('넓은 화면 홈 포인트 탭 [CSV 가져오기]: 가져오기 창이 실제로 보임', v.tab.home === 'true' && okShown(v.panel), v);
 await b.shot('ux-survey-header-import-1280');
-
-// [내보내기] 메뉴는 화면에 겹쳐 뜨므로 답사 탭에서도 보인다.
-await ev(`document.querySelector('#tab-survey').click()`);
-await ev(`document.querySelector('#export-button').click()`);
-v = { tab: await tabState(), menu: await shown('#export-menu') };
-check('답사 탭에서 [내보내기]: 메뉴가 보이고(탭은 그대로) 항목이 있음', v.tab.survey === 'true' && !!v.menu && v.menu.visible && v.menu.h > 40, v);
-await ev(`document.querySelector('#export-button').click()`);
 await b.setViewport(390, 844, true);
 
 // ── (B) 시트 고르기·빠진 열 안내 ──
