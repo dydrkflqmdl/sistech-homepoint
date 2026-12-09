@@ -42,8 +42,8 @@ p {
 .app {
   position: relative;
   display: grid;
-  grid-template-rows: auto auto 1fr;
-  grid-template-areas: 'band' 'top' 'main';
+  grid-template-rows: auto auto auto 1fr;
+  grid-template-areas: 'band' 'top' 'tabs' 'main';
   height: 100dvh;
   overflow: hidden;
 }
@@ -2418,4 +2418,317 @@ body.dragging .drop-overlay {
 .login-error {
   word-break: keep-all;
   overflow-wrap: anywhere;
+}
+
+/* ── 탭 띠(답사 권한이 있는 계정만, survey-ui.js) ─────────── */
+
+.tabs {
+  grid-area: tabs;
+  display: flex;
+  min-width: 0;
+  padding: 0 16px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs[hidden] {
+  display: none;
+}
+
+.tab {
+  flex: 1;
+  min-height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.tab[aria-selected='true'] {
+  border-bottom-color: var(--text);
+  color: var(--text);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--text);
+  outline-offset: -3px;
+}
+
+@media (min-width: 768px) {
+  .tab {
+    flex: none;
+    min-width: 120px;
+  }
+}
+
+/* ── 답사 탭 ─────────────────────────────────────────── */
+
+/* 답사 탭이 열리면 홈 포인트 화면(.layout)은 지우지 않고 가려 둔다(돌아왔을 때 목록·스크롤·지도가 그대로). 같은 격자 칸을 쓴다. */
+.app.survey-open .layout {
+  visibility: hidden;
+}
+
+.survey-view {
+  grid-area: main;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 12px 16px calc(16px + env(safe-area-inset-bottom));
+  background: var(--bg);
+}
+
+.survey-view[hidden] {
+  display: none;
+}
+
+/* 넓은 화면에서도 줄이 한없이 늘어나지 않게 가운데 한 줄 폭으로 둔다. */
+.survey-view > * {
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+}
+
+.survey-buttons {
+  flex-wrap: wrap;
+}
+
+.survey-notice {
+  color: #1d7a4c;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.survey-errors {
+  padding: 10px;
+  border: 1px solid #f3b4b6;
+  border-radius: 8px;
+  background: #fdecec;
+  color: var(--danger);
+  font-size: 14px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.survey-errors-title {
+  font-weight: 700;
+}
+
+.survey-errors ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+}
+
+.survey-groups {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.survey-group {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.survey-group-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 10px;
+  margin: 0;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.survey-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.survey-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.survey-row + .survey-row {
+  border-top: 1px solid var(--line);
+}
+
+.survey-row-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.survey-seq {
+  flex: none;
+  min-width: 28px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--accent-text);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.survey-address {
+  flex: 1;
+  min-width: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.survey-priority {
+  flex: none;
+}
+
+.survey-priority[data-priority='A'] {
+  background: #fdecec;
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.survey-priority[data-priority='B'] {
+  background: #fff4e8;
+  color: #a4510a;
+  font-weight: 700;
+}
+
+.survey-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: var(--muted);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.survey-meta:empty {
+  display: none;
+}
+
+.survey-controls {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+
+.survey-result {
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  /* 휴대폰(iOS)은 16px보다 작은 입력 칸에 초점이 가면 화면을 확대한다 */
+  font-size: 16px;
+}
+
+.survey-route {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.survey-route[hidden] {
+  display: none;
+}
+
+.survey-memo {
+  width: 100%;
+  min-height: 64px;
+  padding: 8px 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  color: var(--text);
+  font: inherit;
+  font-size: 16px;
+  resize: vertical;
+}
+
+/* 저장 상태·적은 사람과 시각: 작게. 비면 자리도 차지하지 않는다. */
+.survey-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 8px;
+  color: var(--muted);
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.survey-status:empty {
+  display: none;
+}
+
+.survey-saved {
+  color: #1d7a4c;
+}
+
+.survey-error {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+/* 계정 관리의 답사 칸(accounts-ui.js) */
+.accounts-survey {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+}
+
+.accounts-survey input {
+  width: 22px;
+  height: 22px;
+}
+
+/* 답사 결과·메모 충돌 안내(다른 사람이 먼저 고침). 내가 친 글은 칸에 그대로 있다. memo-ui.js의 충돌 안내와 같은 모양. */
+.survey-conflict {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #f0b37e;
+  border-radius: 8px;
+  background: #fff4e8;
+  color: var(--text);
+  font-size: 13px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.survey-conflict p {
+  margin: 0;
+}
+
+.survey-conflict-message {
+  font-weight: 700;
+}
+
+.survey-conflict-latest {
+  color: var(--muted);
+  white-space: pre-wrap;
 }

@@ -56,6 +56,14 @@ await ev(`document.querySelector('#accounts-create-button').click()`);
 await b.waitFor(`document.querySelector('#accounts-message')?.textContent === '서버가 정한 비밀번호 규칙 문구'`, 3000);
 check('화면 검사를 통과해도 서버가 거절하면 서버 문구를 그대로 보여 줌', (await message()) === '서버가 정한 비밀번호 규칙 문구');
 
+// ── 답사 권한 칸: 켜면 set_survey { user_id, survey: true }, 칸이 "켬"으로 바뀌고 안내가 뜸 ──
+let sv = await ev(`(() => { const c = document.querySelector('#accounts-panel input[data-survey-user="user-son"]'); const l = c.closest('.accounts-survey'); return { on: c.checked, label: l.textContent, h: Math.round(l.getBoundingClientRect().height), box: Math.round(c.getBoundingClientRect().width) }; })()`);
+check('계정 표 "답사" 칸: 처음엔 꺼짐("끔"), 누르는 칸 44px 이상·체크 상자 22px', !sv.on && sv.label === '끔' && sv.h >= 44 && sv.box === 22, sv);
+await ev(`document.querySelector('#accounts-panel input[data-survey-user="user-son"]').click()`);
+await b.waitFor(`document.querySelector('#accounts-message')?.textContent === '손두병 계정의 답사 권한을 켰습니다.'`, 3000);
+sv = { calls: await ev(`__fake.fnCalls.filter(c => c.body?.action === 'set_survey').map(c => c.body)`), on: await ev(`document.querySelector('#accounts-panel input[data-survey-user="user-son"]').checked`), label: await ev(`document.querySelector('#accounts-panel input[data-survey-user="user-son"]').closest('.accounts-survey').textContent`) };
+check('답사 칸을 켜면 set_survey({ user_id, survey: true })를 보내고 "켬"으로 바뀜', sv.calls.length === 1 && sv.calls[0].user_id === 'user-son' && sv.calls[0].survey === true && sv.on && sv.label === '켬', sv);
+
 // ── 다른 계정 재설정: 한 번 확인 ──
 await ev(`document.querySelector('#accounts-panel button[data-reset="user-son"]').click()`); await sleep(100);
 v = await ev(`({ button: document.querySelector('#accounts-panel .accounts-row.resetting .btn.primary').textContent, warn: !!document.querySelector('#accounts-panel .accounts-self-notice') })`);

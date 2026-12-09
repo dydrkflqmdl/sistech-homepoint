@@ -191,7 +191,8 @@ export async function launch(name, { confirm = true, fakeSupabase = true, fakeKa
 // admins는 app_metadata.role = 'admin'을 받을 이메일 목록, accounts는 가짜 admin-users 함수의 계정 목록(계정 관리 시나리오용).
 // users는 이메일 → user_metadata.login_id, appLoginIds는 이메일 → app_metadata.login_id(계약 C4).
 // roles는 이메일 → 'staff' | 'contractor'(DB의 현재 역할. 세션을 만들기 전에 넣으면 토큰에도 반영된다).
-export async function prepare(b, { rows = null, places = null, after = null, email = 'admin@sistech.test', signedIn = true, admins = null, accounts = null, users = null, appLoginIds = null, roles = null } = {}) {
+// surveyUsers는 답사 권한이 있는 이메일 목록, survey는 답사 필지 행 목록(__fake.seedSurvey).
+export async function prepare(b, { rows = null, places = null, after = null, email = 'admin@sistech.test', signedIn = true, admins = null, accounts = null, users = null, appLoginIds = null, roles = null, surveyUsers = null, survey = null } = {}) {
   await b.navigate(URL_BASE, 300);
   await b.ev(`(() => {
     localStorage.clear();
@@ -201,6 +202,8 @@ export async function prepare(b, { rows = null, places = null, after = null, ema
     ${after ? `__fake.remoteChange(${after}, { notify: false });` : ''}
     ${admins ? `__fake.setAdmins(${JSON.stringify(admins)});` : ''}
     ${roles ? `__fake.setRoles(${JSON.stringify(roles)});` : ''}
+    ${surveyUsers ? `__fake.setSurveyUsers(${JSON.stringify(surveyUsers)});` : ''}
+    ${survey ? `__fake.seedSurvey(${JSON.stringify(survey)});` : ''}
     ${accounts ? `__fake.seedAccounts(${JSON.stringify(accounts)});` : ''}
     ${users ? `__fake.setUsers(${JSON.stringify(users)});` : ''}
     ${appLoginIds ? `__fake.setAppLoginIds(${JSON.stringify(appLoginIds)});` : ''}

@@ -1,7 +1,7 @@
 // admin-users Edge Function의 핵심 로직. Deno API나 supabase-js에 직접 기대지 않는 순수 ESM이라
 // Node의 node:test 로도 가짜 deps를 넣어 검증할 수 있다. 진입점은 index.ts.
 //
-// 요청: POST JSON { action: 'list' | 'create' | 'reset_password' | 'set_role', login_id?, password?, user_id?, role? }
+// 요청: POST JSON { action: 'list' | 'create' | 'reset_password' | 'set_role' | 'set_survey', login_id?, password?, user_id?, role?, survey? }
 //       헤더 Authorization: Bearer <로그인 사용자의 access token>
 // 관리자(app_metadata.role === 'admin')만 허용하며, 토큰 검증은 서비스 롤 클라이언트의 getUser 로 서버에서 한다.
 // 제한: 본문 16KB(초과 413), 관리자별 1분 20회(초과 429), ALLOWED_ORIGINS 가 있으면 그 출처만 허용.
@@ -37,6 +37,7 @@ export const ROLE_CONTRACTOR = 'contractor';
 export const ASSIGNABLE_ROLES = Object.freeze([ROLE_STAFF, ROLE_CONTRACTOR]);
 export const ROLE_RULE = '권한은 직원 또는 비행팀만 고를 수 있습니다.';
 export const ADMIN_ROLE_LOCKED_MESSAGE = '관리자 계정의 권한은 여기서 바꿀 수 없습니다.';
+export const SURVEY_RULE = '답사 권한 값은 true 또는 false여야 합니다.';
 export const ADMIN_PASSWORD_LOCKED_MESSAGE = '관리자 계정은 본인만 비밀번호를 바꿀 수 있습니다.';
 
 // app_metadata → 'admin' | 'staff' | 'contractor'
@@ -241,7 +242,7 @@ function metaId(value) {
 /**
  * 프런트에 보여 줄 사용자. is_admin 은 예전 화면을 위해 남겨 둔다(role === 'admin' 과 같다).
  * @typedef {{ id: string, login_id: string | null, email: string | null, created_at: string | null,
- *             last_sign_in_at: string | null, is_admin: boolean, role: 'admin' | 'staff' | 'contractor' }} UserInfo
+ *             last_sign_in_at: string | null, is_admin: boolean, role: 'admin' | 'staff' | 'contractor', survey: boolean }} UserInfo
  */
 
 // 목록·생성 응답에 보여 줄 아이디(계약 C4). 순서:
@@ -269,6 +270,7 @@ export function toUserInfo(user) {
     last_sign_in_at: user.last_sign_in_at ?? null,
     is_admin: user.app_metadata?.role === 'admin',
     role: roleOf(user.app_metadata),
+    survey: user.app_metadata?.survey === true, // 답사 권한은 역할과 별개다
   };
 }
 
@@ -377,7 +379,8 @@ function isUserNotFound(err) {
  * @typedef {{ email: string, password: string, email_confirm: boolean,
  *             user_metadata: { login_id: string },
  *             app_metadata: { login_id: string, role: 'staff' | 'contractor' } }} CreateUserAttrs
- * @typedef {{ password: string } | { app_metadata: { role: 'staff' | 'contractor' } }} UpdateUserAttrs
+ * @typedef {{ password: string } | { app_metadata: { role: 'staff' | 'contractor' } }
+ *   | { app_metadata: { survey: boolean } }} UpdateUserAttrs
  */
 
 /**
@@ -464,6 +467,21 @@ export function createHandler(deps, options = {}) {
         if (roleOf(target.app_metadata) === ROLE_ADMIN) throw new HttpError(400, ADMIN_ROLE_LOCKED_MESSAGE);
         // app_metadata 는 병합되므로 login_id 등 다른 키는 그대로 남는다.
         user = await deps.updateUserById(user_id, { app_metadata: { role } });
+      } catch (err) {
+        if (isUserNotFound(err)) throw new HttpError(404, '계정을 찾을 수 없습니다.');
+        throw err;
+      }
+      return json(200, { ok: true, user: toUserInfo(user) }, cors);
+    },
+
+    // 답사 권한 켜고 끄기. 역할과 별개라 관리자 계정(자기 자신 포함)도 된다.
+    async set_survey(body, cors) {
+      const user_id = typeof body.user_id === 'string' ? body.user_id.trim() : '';
+      if (!user_id) throw new HttpError(400, '대상 계정이 지정되지 않았습니다.');
+      if (typeof body.survey !== 'boolean') throw new HttpError(400, SURVEY_RULE);
+      let user;
+      try {
+        user = await deps.updateUserById(user_id, { app_metadata: { survey: body.survey } });
       } catch (err) {
         if (isUserNotFound(err)) throw new HttpError(404, '계정을 찾을 수 없습니다.');
         throw err;

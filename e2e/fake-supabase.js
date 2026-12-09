@@ -32,6 +32,12 @@
 //   fnFailNext({ status, error })  다음 functions.invoke를 이 상태·문구로 실패시킨다(기본 500)
 //   fnCalls                 functions.invoke 호출 기록 [{ name, body, at }]
 //   fnDelay                 functions.invoke 응답 지연(ms). 없으면 delay
+//   [답사 탭] my_survey·list_survey·import_survey·save_survey 흉내. 권한은 이메일 목록(setSurveyUsers)이 정한다
+//   setSurveyUsers(emails)  이 이메일 계정만 답사 권한이 있다(없으면 my_survey는 false, 나머지 RPC는 '답사 권한이 없습니다.' P0001). 세션 app_metadata.survey와 admin-users list의 survey도 이 값
+//   save_survey(…, p_base_result, p_base_memo): 칸마다 3방향 병합, 충돌은 { ok: false, conflict: true, row }(예외 아님). import_survey의 갱신 수는 파일 칸이 실제로 바뀐 필지만
+//   seedSurvey(rows)        답사 필지 표를 이 행들로 바꾼다(id는 1부터, removed_at 없음). 행은 list_survey 원소 키 중 일부만 줘도 된다
+//   survey()                지금 답사 표(목록에서 빠진 행 포함) 복사본. removed_at이 있으면 목록에서 빠진 것
+//   admin-users: list에 survey(boolean), set_survey({ user_id, survey: boolean }) → { ok, user }(boolean이 아니면 400)
 //   [화면 개선]
 //   실시간 알림은 진짜 Supabase처럼 바뀐 행마다 보낸다: places는 new에 행 전체(snake_case, deleted_at 포함),
 //     missions는 new에 행 전체(place_id 포함). DELETE는 old에 기본 키(id)만 있다(REPLICA IDENTITY DEFAULT).
@@ -216,8 +222,87 @@
   const USERS_KEY = '__fake_users';
   const LIST_LOGS_KEY = '__fake_list_login_logs_calls';
 
+  // ── 답사 탭 ──
+  const SURVEY_KEY = '__fake_survey';
+  const SURVEY_USERS_KEY = '__fake_survey_users';
+  const SURVEY_RESULTS = ['마늘', '양파', '미경작', '기타 작물', '확인 불가'];
+  const surveyAllowed = (email) => load(SURVEY_USERS_KEY, []).map((e) => String(e).toLowerCase()).includes(String(email).toLowerCase());
+  const getSurvey = () => load(SURVEY_KEY, { next: 1, rows: [] });
+  const surveyJson = (r) => { const { removed_at, ...rest } = r; return rest; };
+  const SURVEY_DENIED = '답사 권한이 없습니다.';
+  const denySurvey = (session) => { if (!surveyAllowed(session.user.email)) throw new RpcError(SURVEY_DENIED); };
+  const surveyKey = (r) => `${r.pnu}|${roundCoord(r.lat)}|${roundCoord(r.lng)}`;
+  const SURVEY_FILE_FIELDS = ['sigun', 'eupmyeon', 'seq', 'priority', 'address', 'pnu', 'area', 'jimok', 'uncult', 'team1', 'team2', 'other_crop', 'home', 'home_km', 'lat', 'lng', 'photo'];
+  const surveyBlank = (id, r) => ({ id, sigun: '', eupmyeon: '', seq: null, priority: null, address: '', pnu: '', area: null, jimok: null, uncult: null, team1: null, team2: null, other_crop: null, home: null, home_km: null, lat: 0, lng: 0, photo: null, result: null, memo: '', result_by_name: null, result_at: null, removed_at: null, ...r });
+  const bySeq = (a, b) => (a.sigun < b.sigun ? -1 : a.sigun > b.sigun ? 1 : 0) || (a.eupmyeon < b.eupmyeon ? -1 : a.eupmyeon > b.eupmyeon ? 1 : 0) || (a.seq ?? Infinity) - (b.seq ?? Infinity) || a.id - b.id;
+
   // name → (db, params, session) => { result, wrote, table }
   const RPC = {
+    my_survey: (_db, _p, session) => ({ result: surveyAllowed(session.user.email), wrote: false }),
+    list_survey: (_db, _p, session) => {
+      denySurvey(session);
+      return { result: getSurvey().rows.filter((r) => !r.removed_at).sort(bySeq).map(surveyJson), wrote: false };
+    },
+    // 계약: 전부 검사 후 한 번에 반영. 같은 키(pnu, round(lat), round(lng))는 파일 칸만 갱신, 파일에 없는 기존 필지는 removed_at, 다시 나오면 되살림.
+    import_survey: (_db, { rows } = {}, session) => {
+      denySurvey(session);
+      if (!Array.isArray(rows)) throw new RpcError('가져올 필지 목록이 잘못되었습니다.');
+      if (rows.length === 0) throw new RpcError('가져올 필지가 없습니다.');
+      const seen = new Set();
+      rows.forEach((r, i) => {
+        const where = `${r?.line ?? i + 1}행`;
+        if (!/^\d{19}$/.test(String(r?.pnu ?? ''))) throw new RpcError(`${where}: PNU는 19자리 숫자여야 합니다.`);
+        if (typeof r.lat !== 'number' || typeof r.lng !== 'number') throw new RpcError(`${where}: 좌표가 숫자가 아닙니다.`);
+        if (seen.has(surveyKey(r))) throw new RpcError(`${where}: 같은 필지가 파일에 두 번 있습니다.`);
+        seen.add(surveyKey(r));
+      });
+      const store = getSurvey();
+      let inserted = 0, updated = 0, removed = 0, restored = 0;
+      const fileKeys = new Set();
+      for (const r of rows) {
+        const key = surveyKey(r);
+        fileKeys.add(key);
+        const fields = Object.fromEntries(SURVEY_FILE_FIELDS.map((f) => [f, r[f] ?? null]));
+        fields.lat = roundCoord(r.lat);
+        fields.lng = roundCoord(r.lng);
+        const existing = store.rows.find((x) => surveyKey(x) === key);
+        if (!existing) { store.rows.push(surveyBlank(store.next++, { ...fields, sigun: fields.sigun ?? '' })); inserted++; continue; }
+        // DB와 같은 규칙: 파일 칸이 실제로 바뀐 필지만 '갱신'으로 센다. 목록에서 빠져 있던 필지는 '되살림'.
+        const changed = SURVEY_FILE_FIELDS.some((f) => (existing[f] ?? null) !== fields[f]);
+        if (existing.removed_at) { existing.removed_at = null; restored++; } else if (changed) updated++;
+        Object.assign(existing, fields);
+      }
+      for (const x of store.rows) if (!x.removed_at && !fileKeys.has(surveyKey(x))) { x.removed_at = now(); removed++; }
+      save(SURVEY_KEY, store);
+      return { result: { inserted, updated, removed, restored }, wrote: false };
+    },
+    // 계약: save_survey(p_id, p_result, p_memo, p_base_result, p_base_memo). 칸마다 3방향 병합: 내 값이 base면 그 칸은 건드리지 않고,
+    // 다르면 서버 현재 값이 내 값과 같을 때는 쓸 것 없음(ok), base일 때만 쓰고, 아니면 충돌(아무것도 안 쓰고 서버 현재 행을 돌려준다). 충돌은 예외가 아니다.
+    // 바뀐 칸이 하나도 없으면 쓰지 않고(result_by·result_at 그대로) ok. 정리: result는 NFC·앞뒤 공백 뗀 뒤 ''→null, memo는 null→'', 새 memo는 2000자로 자른다.
+    save_survey: (_db, { p_id, p_result, p_memo, p_base_result, p_base_memo } = {}, session) => {
+      denySurvey(session);
+      const normResult = (v) => jsTrim(String(v ?? '').normalize('NFC')) || null;
+      const result = normResult(p_result);
+      if (result !== null && !SURVEY_RESULTS.includes(result)) throw new RpcError('답사 결과가 잘못되었습니다.');
+      const store = getSurvey();
+      const row = store.rows.find((x) => x.id === p_id && !x.removed_at);
+      if (!row) throw new RpcError('필지를 찾을 수 없습니다.');
+      const memo = String(p_memo ?? '').slice(0, 2000);
+      const baseResult = normResult(p_base_result);
+      const baseMemo = String(p_base_memo ?? '');
+      const cur = { result: row.result ?? null, memo: row.memo ?? '' };
+      const fields = [['result', result, baseResult], ['memo', memo, baseMemo]];
+      if (fields.some(([f, mine, base]) => mine !== base && cur[f] !== mine && cur[f] !== base)) {
+        return { result: { ok: false, conflict: true, row: surveyJson(row) }, wrote: false };
+      }
+      const writes = fields.filter(([f, mine, base]) => mine !== base && cur[f] !== mine);
+      if (writes.length > 0) {
+        for (const [f, mine] of writes) row[f] = mine;
+        Object.assign(row, { result_by_name: load(USERS_KEY, {})[session.user.email] ?? session.user.email.split('@')[0], result_at: now() });
+        save(SURVEY_KEY, store);
+      }
+      return { result: { ok: true, conflict: false, row: surveyJson(row) }, wrote: false };
+    },
     log_login: (db, { p_user_agent } = {}, session) => {
       // 서버 트리거가 방금(5초 안) 기록했으면 중복으로 넣지 않는다.
       const last = [...db.logs].reverse().find((l) => l.userId === session.user.id);
@@ -373,6 +458,7 @@
     const role = liveRole(email);
     const app = role === 'admin' || role === 'contractor' ? { provider: 'email', role } : { provider: 'email' };
     if (appLoginId) app.login_id = appLoginId;
+    if (surveyAllowed(email)) app.survey = true;
     return {
       access_token: 'fake-access-token', refresh_token: 'fake-refresh', token_type: 'bearer', expires_in: 3600,
       user: {
@@ -411,7 +497,7 @@
     const accounts = getAccounts();
     switch (body.action) {
       case 'list':
-        return { ok: true, users: clone(accounts).map((u) => ({ ...u, role: u.is_admin ? 'admin' : liveRole(u.email) })) };
+        return { ok: true, users: clone(accounts).map((u) => ({ ...u, role: u.is_admin ? 'admin' : liveRole(u.email), survey: surveyAllowed(u.email) })) };
       case 'create': {
         const loginId = normalizeLoginId(body.login_id);
         if (loginId === null) throw new FnError(400, LOGIN_ID_RULE);
@@ -438,6 +524,15 @@
         putAccounts(accounts);
         save(ROLES_KEY, { ...load(ROLES_KEY, {}), [user.email]: body.role });
         return { ok: true, user: clone(user) };
+      }
+      // 답사 권한 켜고 끄기: 관리자 계정(본인 포함)도 된다. boolean이 아니면 400.
+      case 'set_survey': {
+        const user = accounts.find((u) => u.id === body.user_id);
+        if (!user) throw new FnError(404, '계정을 찾을 수 없습니다.');
+        if (typeof body.survey !== 'boolean') throw new FnError(400, '답사 권한은 켜기 또는 끄기로 보내 주세요.');
+        const others = load(SURVEY_USERS_KEY, []).filter((e) => String(e).toLowerCase() !== user.email.toLowerCase());
+        save(SURVEY_USERS_KEY, body.survey ? [...others, user.email] : others);
+        return { ok: true, user: { ...clone(user), role: user.is_admin ? 'admin' : liveRole(user.email), survey: body.survey } };
       }
       case 'reset_password': {
         const user = accounts.find((u) => u.id === body.user_id);
@@ -513,6 +608,14 @@
     snapshotAtCall: [],
     failNext({ status = 401, code = 'PGRST301', message = 'JWT expired', name = null } = {}) { failQueue.push({ status, code, message, name }); },
     conflictNext(record = null) { conflictQueue.push(record); },
+    // [답사 탭] 답사 권한이 있는 이메일 목록·답사 필지 표
+    setSurveyUsers(emails) { save(SURVEY_USERS_KEY, emails); },
+    seedSurvey(list = []) {
+      const store = { next: 1, rows: [] };
+      for (const r of list) store.rows.push(surveyBlank(store.next++, { ...r, lat: roundCoord(r.lat), lng: roundCoord(r.lng) }));
+      save(SURVEY_KEY, store);
+    },
+    survey() { return clone(getSurvey().rows); },
     // [계정 관리] 관리자 이메일 목록·가짜 계정 목록·함수 호출 기록
     setAdmins(emails) { save(ADMINS_KEY, emails); },
     setRoles(map) { save(ROLES_KEY, map); },

@@ -337,6 +337,32 @@ export async function myRole() {
   return null;
 }
 
+// ── 답사(권한이 있는 계정만) ───────────────────────────
+
+// 이 계정에 답사 탭을 보일지(my_survey() → true | false). 못 받으면(옛 서버·연결 끊김) null이다: 처음 열 때는 탭을 숨기고,
+// 이미 열어 둔 화면은 그대로 둔다. 실패해도 로그아웃시키지 않는다(signOutOn: []).
+export async function mySurvey() {
+  try {
+    const value = await call('my_survey', undefined, { signOutOn: [] });
+    return typeof value === 'boolean' ? value : null;
+  } catch (err) {
+    logCause('my_survey 실패 — 답사 탭 권한을 확인하지 못했습니다.', err);
+    return null;
+  }
+}
+
+// 목록에서 빠지지 않은 필지 전체(list_survey 원소 배열). 권한이 없으면 한국어 문구의 오류.
+export const listSurvey = async (opts) => (await call('list_survey', undefined, opts)) ?? [];
+
+// readSurveySheets()의 parcels를 그대로 보낸다. 전부 검사한 뒤 한 번에 반영한다. → { inserted, updated, removed, restored }
+export const importSurvey = (rows, opts) => call('import_survey', { rows }, opts);
+
+// 한 필지의 답사 결과(없으면 null)와 메모를 저장한다. baseResult·baseMemo는 화면이 마지막으로 본 서버 값이다:
+// 서버는 칸마다 "내 값이 base면 건드리지 않고, 다르면 서버 값이 base일 때만 쓴다". 다른 사람이 먼저 고친 칸이 있으면 충돌이다(예외가 아니다).
+// → { ok: true, conflict: false, row } | { ok: false, conflict: true, row(서버 현재 값) }. row는 list_survey 원소와 같은 모양.
+export const saveSurvey = (id, result, memo, baseResult, baseMemo, opts) =>
+  call('save_survey', { p_id: id, p_result: result ?? null, p_memo: memo, p_base_result: baseResult ?? null, p_base_memo: baseMemo ?? '' }, opts);
+
 // ── 계정 관리(Edge Function admin-users) ───────────────
 
 // 관리자 계정인지. 역할은 Supabase가 서명한 JWT의 app_metadata.role에 있다(user_metadata는 사용자가 바꿀 수 있어서 쓰지 않는다).
@@ -406,6 +432,9 @@ export const createAccount = async (loginId, password, role = 'staff') =>
 // 직원 ↔ 비행팀을 바꾼다 → 바뀐 계정. 관리자 계정은 서버가 거절한다(오류 문구가 그대로 온다).
 export const setAccountRole = async (userId, role) =>
   (await callAdmin({ action: 'set_role', user_id: userId, role })).user ?? null;
+
+// 답사 권한(app_metadata.survey)을 켜고 끈다 → 바뀐 계정. 역할과 별개이고 관리자 계정에도 쓸 수 있다.
+export const setAccountSurvey = async (userId, survey) => (await callAdmin({ action: 'set_survey', user_id: userId, survey })).user ?? null;
 
 // 계정의 비밀번호를 바꾼다. 그 계정은 모든 기기에서 로그아웃된다(본인 것도 마찬가지).
 export const resetAccountPassword = async (userId, password) => {
