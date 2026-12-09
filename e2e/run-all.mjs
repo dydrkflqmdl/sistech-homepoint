@@ -38,6 +38,8 @@ const scripts = [
   'ux-directions',
   // 답사 탭(권한 있는 계정만): 탭 띠·읍면별 목록·엑셀 올리기/내려받기·결과·메모 저장
   'ux-survey',
+  // 답사 탭의 여러 사람 충돌·목록 다시 받기·올리기 확인·끌어다 놓기·본인 권한 켜고 끄기
+  'ux-survey-sync',
 ];
 for (const f of fs.readdirSync(RESULTS)) if (f.startsWith('rpc-')) fs.rmSync(path.join(RESULTS, f));
 const rows = [];

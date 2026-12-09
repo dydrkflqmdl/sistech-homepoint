@@ -133,11 +133,11 @@ v = await ev(`(() => { const r = __fake.survey().find(x => x.id === ${idA}); ret
 check('서버에는 결과·메모·적은 사람이 들어감', v.result === null && v.memo === '가짜 메모 둘' && v.by === 'survey', v);
 
 // 실패와 다시 저장
-await ev(`__fake.failNext({ name: 'save_survey', status: 400, code: 'P0001', message: '필지를 찾을 수 없습니다.' })`);
+await ev(`__fake.failNext({ name: 'save_survey', status: 400, code: 'P0001', message: '저장 시험 오류' })`);
 await setSel(idA, '미경작');
 await b.waitFor(`document.querySelector('#survey-list [data-id="${idA}"] .survey-error')`, 3000);
 v = { status: await status(idA), toast: await ev(`document.querySelector('#toast').textContent`), btn: await ev(`!!document.querySelector('#survey-list [data-id="${idA}"] .survey-retry')`), sel: await ev(`document.querySelector('#survey-list [data-id="${idA}"] select').value`) };
-check('저장 실패: 줄에 "저장 안 됨: 서버 문구"와 [다시 저장], 알림도 뜸, 고른 값은 그대로', /저장 안 됨: 필지를 찾을 수 없습니다\./.test(v.status) && v.btn && /저장하지 못했습니다/.test(v.toast) && v.sel === '미경작', v);
+check('저장 실패: 줄에 "저장 안 됨: 서버 문구"와 [다시 저장], 알림도 뜸, 고른 값은 그대로', /저장 안 됨: 저장 시험 오류/.test(v.status) && v.btn && /저장하지 못했습니다/.test(v.toast) && v.sel === '미경작', v);
 await ev(`document.querySelector('#survey-list [data-id="${idA}"] .survey-retry').click()`);
 await b.waitFor(`document.querySelector('#survey-list [data-id="${idA}"] .survey-saved')`, 3000);
 check('[다시 저장]을 누르면 저장됨', (await calls('save_survey')).at(-1).p_result === '미경작');
@@ -208,11 +208,12 @@ await b.waitFor(`document.querySelector('#survey-notice') && !document.querySele
 await b.waitFor(`document.querySelectorAll('#survey-list .survey-row').length === 5`, 3000);
 const imp = await calls('import_survey');
 v = { n: imp.length, rows: imp[0]?.rows, confirms: await ev(`window.__confirms.slice()`), notice: await ev(`document.querySelector('#survey-notice').textContent`), noErr: await ev(`document.querySelector('#survey-errors').hidden`) };
-check('올리기 전에 "필지 5개" 확인을 한 번 물음', v.confirms.length === 1 && /필지 5개/.test(v.confirms[0]) && /목록에서 빠지고/.test(v.confirms[0]), v.confirms);
+check('올리기 전에 지금 목록과 비교한 수("새로 1개, 기존 4개, 목록에서 빠짐 1개(그중 결과 있는 0개)")를 묻고, 빠지는 필지가 있어 한 번 더 묻는다',
+  v.confirms.length === 2 && /필지 5개/.test(v.confirms[0]) && /새로 1개, 기존 4개\(파일 내용으로 갱신\), 목록에서 빠짐 1개\(그중 답사 결과가 있는 필지 0개\)/.test(v.confirms[0]) && /결과·메모는 지워지지 않고, 같은 필지를 다시 올리면 돌아옵니다/.test(v.confirms[1]), v.confirms);
 check('import_survey 요청: rows 5개, 행 번호(line 2~6), 파일 칸 값(PNU·좌표·면적), 결과·메모 칸은 보내지 않음',
   v.n === 1 && v.rows.length === 5 && v.rows.map((r) => r.line).join() === '2,3,4,5,6' && v.rows.every((r) => r.pnu.length === 19 && typeof r.lat === 'number' && typeof r.lng === 'number' && !('result' in r) && !('memo' in r) && !('id' in r))
     && v.rows[0].area === 999.5 && v.rows[0].eupmyeon === '가나면' && v.rows[0].address === '가짜리 1-1' && v.rows.find((r) => r.eupmyeon === '바사면').sigun === '서산시', v.rows?.[0]);
-check('결과 알림: 새로 1, 갱신 4, 목록에서 빠짐 1, 되살림 0 (알림 칸·toast), 오류 칸은 비움', /새로 1, 갱신 4, 목록에서 빠짐 1, 되살림 0/.test(v.notice) && v.noErr, v.notice);
+check('결과 알림: 새로 1, 갱신 1(파일 칸이 실제로 바뀐 필지만), 목록에서 빠짐 1, 되살림 0 (알림 칸·toast), 오류 칸은 비움', /새로 1, 갱신 1, 목록에서 빠짐 1, 되살림 0/.test(v.notice) && v.noErr, v.notice);
 v = await ev(groupsView);
 check('올린 뒤 목록을 다시 받아 그림: 마바면 2번은 빠지고 바사면이 새로 보임, 파일의 결과는 반영 안 됨',
   JSON.stringify(v.map((g) => [g.head, g.addresses.length])) === JSON.stringify([['서산시 가나면', 2], ['서산시 마바면', 1], ['서산시 바사면', 1], ['태안군 다라면', 1]]) && v[2].count === '필지 1 · 결과 0/1', v.map((g) => [g.head, g.count]));
@@ -238,7 +239,7 @@ check(`시트 이름 "${SURVEY_SHEET}", 머리글 19열이 원본 순서 그대�
 const dataRows = book[0].rows.slice(1);
 const rowOf = (addr) => dataRows.find((r) => r[3] === addr);
 check('데이터 5행(서버의 지금 목록)', dataRows.length === 5, dataRows.map((r) => r[3]));
-check('데이터 행 순서: 읍면 가나다 → 답사순서(가나면 1·2, 다라면, 마바면, 바사면)', JSON.stringify(dataRows.map((r) => [r[0], r[1]])) === JSON.stringify([['가나면', 1], ['가나면', 2], ['다라면', 1], ['마바면', 1], ['바사면', 1]]), dataRows.map((r) => [r[0], r[1]]));
+check('데이터 행 순서: 화면과 같이 시군(서산시 → 태안군) → 읍면 가나다 → 답사순서(가나면 1·2, 마바면, 바사면, 태안군 다라면)', JSON.stringify(dataRows.map((r) => [r[0], r[1]])) === JSON.stringify([['가나면', 1], ['가나면', 2], ['마바면', 1], ['바사면', 1], ['다라면', 1]]), dataRows.map((r) => [r[0], r[1]]));
 const r1 = rowOf('가짜리 1-1');
 check('첫 필지 행: 면적 999.5·위도 36.8·경도 126.4 숫자, PNU 문자열, 결과·메모 열(Q·R)에 앱에서 적은 값', r1[5] === 999.5 && r1[13] === 36.8 && r1[14] === 126.4 && r1[4] === '4421025021100010001' && r1[16] === '미경작' && r1[17] === '가짜 메모 셋', r1);
 check('P열 "지도 열기"(링크), 이미 적힌 다른 필지의 결과 "양파"·메모도 내려감', r1[15] === '지도 열기' && rowOf('둘째리 3-3')[16] === '양파' && rowOf('둘째리 3-3')[17] === '가짜 메모', [r1[15], rowOf('둘째리 3-3')?.slice(16, 18)]);

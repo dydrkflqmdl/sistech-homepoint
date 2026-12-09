@@ -5,6 +5,7 @@ import { authEpoch, authFailed, isContractor, signedIn } from './session.js';
 import { fitToPlaces } from './map-ui.js';
 import { flushRemote, reloadPlaces, remoteChangedWhileImporting, setRemoteChangedWhileImporting } from './sync.js';
 import { confirmDiscardDraft, draftDirty } from './missions-ui.js';
+import { dropSurveyFiles, surveyTabOpen } from './survey-ui.js';
 // csv.js는 다른 담당이 함수를 더해 가는 파일이라 이름공간으로 가져온다.
 // 아직 없는 이름(nearDuplicates 등)을 이름으로 가져오면 모듈 전체가 안 열리므로, 쓸 때 있는지 보고 쓴다.
 import * as csv from './csv.js';
@@ -543,8 +544,13 @@ $('#csv-input').addEventListener('change', (e) => {
 // 화면 어디든 CSV를 끌어다 놓으면 가져오기를 시작한다. 로그인 전에는 받지 않는다(놓은 파일로 페이지가 바뀌지 않게 기본 동작만 막는다).
 let dragDepth = 0;
 const hasFiles = (e) => e.dataTransfer?.types.includes('Files');
+// 답사 탭이 열려 있으면 홈 포인트(가려진 화면)의 CSV 가져오기가 아니라 답사 엑셀 올리기로 보낸다(survey-ui.js dropSurveyFiles).
+const dropText = document.querySelector('.drop-overlay p');
+const CSV_DROP_TEXT = dropText.textContent;
 window.addEventListener('dragenter', (e) => {
-  if (!hasFiles(e) || !signedIn() || isContractor()) return;
+  if (!hasFiles(e) || !signedIn()) return;
+  if (!surveyTabOpen() && isContractor()) return;
+  dropText.textContent = surveyTabOpen() ? '엑셀(.xlsx) 파일을 놓으면 답사 목록에 올립니다' : CSV_DROP_TEXT;
   dragDepth++;
   document.body.classList.add('dragging');
 });
@@ -560,5 +566,7 @@ window.addEventListener('drop', (e) => {
   e.preventDefault();
   dragDepth = 0;
   document.body.classList.remove('dragging');
-  if (e.dataTransfer.files.length > 0) startImport(e.dataTransfer.files);
+  if (e.dataTransfer.files.length === 0) return;
+  if (surveyTabOpen()) dropSurveyFiles(e.dataTransfer.files);
+  else startImport(e.dataTransfer.files);
 });

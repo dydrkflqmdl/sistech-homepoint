@@ -357,8 +357,11 @@ export const listSurvey = async (opts) => (await call('list_survey', undefined, 
 // readSurveySheets()의 parcels를 그대로 보낸다. 전부 검사한 뒤 한 번에 반영한다. → { inserted, updated, removed, restored }
 export const importSurvey = (rows, opts) => call('import_survey', { rows }, opts);
 
-// 한 필지의 답사 결과(없으면 null)와 메모를 저장한다 → 바뀐 필지 하나(list_survey 원소와 같은 모양).
-export const saveSurvey = (id, result, memo, opts) => call('save_survey', { p_id: id, p_result: result ?? null, p_memo: memo }, opts);
+// 한 필지의 답사 결과(없으면 null)와 메모를 저장한다. baseResult·baseMemo는 화면이 마지막으로 본 서버 값이다:
+// 서버는 칸마다 "내 값이 base면 건드리지 않고, 다르면 서버 값이 base일 때만 쓴다". 다른 사람이 먼저 고친 칸이 있으면 충돌이다(예외가 아니다).
+// → { ok: true, conflict: false, row } | { ok: false, conflict: true, row(서버 현재 값) }. row는 list_survey 원소와 같은 모양.
+export const saveSurvey = (id, result, memo, baseResult, baseMemo, opts) =>
+  call('save_survey', { p_id: id, p_result: result ?? null, p_memo: memo, p_base_result: baseResult ?? null, p_base_memo: baseMemo ?? '' }, opts);
 
 // ── 계정 관리(Edge Function admin-users) ───────────────
 

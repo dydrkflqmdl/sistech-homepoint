@@ -1712,6 +1712,11 @@ insert into auth.users (id, email, raw_app_meta_data) values
 -- 필지 번호를 PNU·위도로 찾는다(시험 도구, 표 권한 없는 authenticated에서도 쓰려고 definer).
 create function t.sid(p_pnu text, p_lat double precision) returns bigint
 language sql security definer as $$ select id from public.survey_parcels where pnu = p_pnu and lat = p_lat $$;
+-- 지금 서버 값을 base로 save_survey를 부르고 row만 돌려준다(충돌 없는 저장 시험용).
+create function t.cur(p_id bigint) returns public.survey_parcels
+language sql security definer as $$ select * from public.survey_parcels where id = p_id $$;
+create function t.ss(p_id bigint, p_result text, p_memo text) returns jsonb
+language sql as $$ select public.save_survey(p_id, p_result, p_memo, (t.cur(p_id)).result, (t.cur(p_id)).memo) -> 'row' $$;
 -- list_survey에서 필지 하나(번호로)
 create function t.sl(p_id bigint) returns jsonb
 language sql as $$ select e from jsonb_array_elements(public.list_survey()) e where (e ->> 'id')::bigint = p_id $$;
@@ -1742,11 +1747,11 @@ select t.ok('답사 RPC 넷(my_survey·list_survey·import_survey·save_survey)�
   has_function_privilege('authenticated', 'public.my_survey()', 'execute')
   and has_function_privilege('authenticated', 'public.list_survey()', 'execute')
   and has_function_privilege('authenticated', 'public.import_survey(jsonb)', 'execute')
-  and has_function_privilege('authenticated', 'public.save_survey(bigint, text, text)', 'execute')
+  and has_function_privilege('authenticated', 'public.save_survey(bigint, text, text, text, text)', 'execute')
   and not has_function_privilege('anon', 'public.my_survey()', 'execute')
   and not has_function_privilege('anon', 'public.list_survey()', 'execute')
   and not has_function_privilege('anon', 'public.import_survey(jsonb)', 'execute')
-  and not has_function_privilege('anon', 'public.save_survey(bigint, text, text)', 'execute'));
+  and not has_function_privilege('anon', 'public.save_survey(bigint, text, text, text, text)', 'execute'));
 select t.ok('app_survey()·survey_json()은 anon·authenticated 모두 직접 실행 못 함',
   not has_function_privilege('anon', 'public.app_survey()', 'execute')
   and not has_function_privilege('authenticated', 'public.app_survey()', 'execute')
@@ -1789,23 +1794,23 @@ select t.ok('authenticated: app_survey 직접 실행 거부', t.err('select publ
 select t.logout();
 select t.raises('sub 없이 list_survey', 'select public.list_survey()', '로그인이 필요합니다.');
 select t.raises('sub 없이 import_survey', $q$select public.import_survey('[]')$q$, '로그인이 필요합니다.');
-select t.raises('sub 없이 save_survey', $q$select public.save_survey(1, '마늘', '')$q$, '로그인이 필요합니다.');
+select t.raises('sub 없이 save_survey', $q$select public.save_survey(1, '마늘', '', null, null)$q$, '로그인이 필요합니다.');
 select t.login(:'s_admin', '{"app_metadata":{"role":"admin","login_id":"답사없는관리","survey":true}}');
 select t.raises('관리자(survey 없음): list_survey 거절', 'select public.list_survey()', :'no_survey');
 select t.raises('관리자(survey 없음): import_survey 거절',
   format($q$select public.import_survey('[{"pnu":"%s","lat":36.5,"lng":126.5}]')$q$, :'p1'), :'no_survey');
 select t.raises('관리자(survey 없음): import_survey 빈 배열도 권한 문구(권한 검사가 입력 검사보다 먼저)', $q$select public.import_survey('[]')$q$, :'no_survey');
-select t.raises('관리자(survey 없음): save_survey 거절', $q$select public.save_survey(1, '마늘', '')$q$, :'no_survey');
+select t.raises('관리자(survey 없음): save_survey 거절', $q$select public.save_survey(1, '마늘', '', null, null)$q$, :'no_survey');
 select t.login(:'s_staff', '{"app_metadata":{"login_id":"답사없는직원"}}');
 select t.raises('직원(survey false): list_survey 거절', 'select public.list_survey()', :'no_survey');
 select t.raises('직원(survey false): import_survey 거절',
   format($q$select public.import_survey('[{"pnu":"%s","lat":36.5,"lng":126.5}]')$q$, :'p1'), :'no_survey');
-select t.raises('직원(survey false): save_survey 거절', $q$select public.save_survey(1, null, null)$q$, :'no_survey');
+select t.raises('직원(survey false): save_survey 거절', $q$select public.save_survey(1, null, null, null, null)$q$, :'no_survey');
 select t.login(:'s_con', '{"app_metadata":{"role":"contractor","login_id":"답사없는비행"}}');
 select t.raises('비행팀(survey "true" 문자열): list_survey 거절', 'select public.list_survey()', :'no_survey');
 select t.raises('비행팀(survey "true" 문자열): import_survey 거절',
   format($q$select public.import_survey('[{"pnu":"%s","lat":36.5,"lng":126.5}]')$q$, :'p1'), :'no_survey');
-select t.raises('비행팀(survey "true" 문자열): save_survey 거절', $q$select public.save_survey(1, '양파', 'x')$q$, :'no_survey');
+select t.raises('비행팀(survey "true" 문자열): save_survey 거절', $q$select public.save_survey(1, '양파', 'x', null, null)$q$, :'no_survey');
 select t.login(:'s_gone', '{"app_metadata":{"survey":true,"login_id":"없는계정"}}');
 select t.raises('auth.users에 없는 계정(JWT에 survey true): list_survey 거절', 'select public.list_survey()', :'no_survey');
 reset role;
@@ -1852,6 +1857,17 @@ select t.raises('import_survey: 같은 파일 안 키 중복(좌표는 7자리�
 select t.raises('import_survey: line 없으면 N번째 필지',
   format($q$select public.import_survey('[{"pnu":"%1$s","lat":36.5,"lng":126.5},{"pnu":"%1$s","lat":36.5,"lng":126.5}]')$q$, :'p3'),
   '2번째 필지: 같은 필지(PNU·위도·경도)가 1번째 필지에도 있습니다.');
+select t.raises('import_survey: 중복이 뒤 행의 다른 오류보다 앞서면 중복을 알림(파일 순서로 첫 오류)',
+  format($q$select public.import_survey('[{"line":2,"pnu":"%1$s","lat":36.5,"lng":126.5},{"line":3,"pnu":"%1$s","lat":36.5,"lng":126.5},
+                                          {"line":4,"pnu":"1","lat":36.6,"lng":126.6}]')$q$, :'p3'),
+  '3행: 같은 필지(PNU·위도·경도)가 2행에도 있습니다.');
+select t.raises('import_survey: 다른 오류가 중복보다 앞서면 그 오류를 알림',
+  format($q$select public.import_survey('[{"line":2,"pnu":"%1$s","lat":36.5,"lng":126.5},{"line":3,"pnu":"1","lat":36.6,"lng":126.6},
+                                          {"line":4,"pnu":"%1$s","lat":36.5,"lng":126.5}]')$q$, :'p3'),
+  '3행: PNU는 19자리 숫자여야 합니다.');
+select t.raises('import_survey: 같은 행이 중복이면서 글 칸도 틀리면 중복이 먼저(키는 좌표 검사 직후)',
+  format($q$select public.import_survey('[{"line":2,"pnu":"%1$s","lat":36.5,"lng":126.5},{"line":3,"pnu":"%1$s","lat":36.5,"lng":126.5,"address":{}}]')$q$, :'p3'),
+  '3행: 같은 필지(PNU·위도·경도)가 2행에도 있습니다.');
 select t.raises('import_survey: PNU 없음', $q$select public.import_survey('[{"line":2,"lat":36.5,"lng":126.5}]')$q$, '2행: PNU가 비어 있습니다.');
 select t.raises('import_survey: PNU 19자리 아님', $q$select public.import_survey('[{"line":2,"pnu":"44210-1","lat":36.5,"lng":126.5}]')$q$,
   '2행: PNU는 19자리 숫자여야 합니다.');
@@ -1882,25 +1898,25 @@ set role authenticated;
 select t.login(:'s_on', :'s_on_claims');
 select t.eq('save_survey: 결과·메모 저장, 적은 사람 아이디(JWT app_metadata.login_id), list 원소와 같은 모양',
   (select jsonb_build_array(r -> 'result', r -> 'memo', r -> 'result_by_name', r ->> 'result_at' ~ '^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$', r = t.sl((r ->> 'id')::bigint))
-   from (select public.save_survey((select a from s_ids), ' 마늘 ', '메모A') r) x),
+   from (select t.ss((select a from s_ids), ' 마늘 ', '메모A') r) x),
   '["마늘", "메모A", "답사원", true, true]');
-select t.eq('save_survey: 다른 필지(태안)에 양파', public.save_survey((select c from s_ids), '양파', '메모C') -> 'result', '"양파"');
-select t.raises('save_survey: 다섯 값 밖의 결과 거절', $q$select public.save_survey((select b from s_ids), '배추', '')$q$, '답사 결과가 잘못되었습니다.');
-select t.raises('save_survey: 없는 번호', $q$select public.save_survey(-1, '마늘', '')$q$, '필지를 찾을 수 없습니다.');
-select t.eq('save_survey: 결과 적기', public.save_survey((select b from s_ids), '확인 불가', 'x') -> 'result', '"확인 불가"');
+select t.eq('save_survey: 다른 필지(태안)에 양파', t.ss((select c from s_ids), '양파', '메모C') -> 'result', '"양파"');
+select t.raises('save_survey: 다섯 값 밖의 결과 거절', $q$select public.save_survey((select b from s_ids), '배추', '', null, null)$q$, '답사 결과가 잘못되었습니다.');
+select t.raises('save_survey: 없는 번호', $q$select public.save_survey(-1, '마늘', '', null, null)$q$, '필지를 찾을 수 없습니다.');
+select t.eq('save_survey: 결과 적기', t.ss((select b from s_ids), '확인 불가', 'x') -> 'result', '"확인 불가"');
 select t.eq('save_survey: 결과 비우기(null), 메모 null은 빈 메모',
-  (select jsonb_build_array(r -> 'result', r -> 'memo') from (select public.save_survey((select b from s_ids), null, null) r) x),
+  (select jsonb_build_array(r -> 'result', r -> 'memo') from (select t.ss((select b from s_ids), null, null) r) x),
   '[null, ""]');
 select t.eq('save_survey: 결과 비우기(빈 문자열)',
-  (select jsonb_build_array(r -> 'result', r -> 'memo') from (select public.save_survey((select b from s_ids), '', '빈결과') r) x), '[null, "빈결과"]');
+  (select jsonb_build_array(r -> 'result', r -> 'memo') from (select t.ss((select b from s_ids), '', '빈결과') r) x), '[null, "빈결과"]');
 select t.eq('save_survey: 다섯 값 모두 저장됨',
-  (select jsonb_agg(public.save_survey((select b from s_ids), v, '') -> 'result' order by n)
+  (select jsonb_agg(t.ss((select b from s_ids), v, '') -> 'result' order by n)
    from unnest(array['마늘', '양파', '미경작', '기타 작물', '확인 불가']) with ordinality u(v, n)),
   '["마늘", "양파", "미경작", "기타 작물", "확인 불가"]');
-select t.eq('save_survey: 메모는 2000자로 자름', to_jsonb(length(public.save_survey((select b from s_ids), null, repeat('가', 2500)) ->> 'memo')), '2000');
+select t.eq('save_survey: 메모는 2000자로 자름', to_jsonb(length(t.ss((select b from s_ids), null, repeat('가', 2500)) ->> 'memo')), '2000');
 select t.login(:'s_on2', :'s_on2_claims');
 select t.eq('save_survey: 다른 사람(비행팀 + 답사 권한)이 저장하면 적은 사람이 바뀜',
-  public.save_survey((select b from s_ids), '미경작', '비행팀메모') -> 'result_by_name', '"답사비행"');
+  t.ss((select b from s_ids), '미경작', '비행팀메모') -> 'result_by_name', '"답사비행"');
 reset role;
 select t.ok('save_survey는 감사 로그에 남음(쓴 사용자·결과)',
   exists (select from public.audit_log where tbl = 'survey_parcels' and op = 'UPDATE' and row_id = (select a from s_ids)
@@ -1931,7 +1947,7 @@ select t.eq('다시 올리기: 파일 값은 갱신, 결과·메모·적은 사�
   '[5, "B", 120, "마늘", "메모A", "답사원", true]');
 select t.eq('다시 올리기: 바뀌지 않은 필지도 결과 그대로', t.sl((select b from s_ids)) -> 'memo', '"비행팀메모"');
 select t.ok('다시 올리기: 빠진 필지는 list_survey에 없음', t.sl((select c from s_ids)) is null and jsonb_array_length(public.list_survey()) = 3);
-select t.raises('빠진 필지에는 저장 못 함', $q$select public.save_survey((select c from s_ids), '마늘', '')$q$, '필지를 찾을 수 없습니다.');
+select t.raises('빠진 필지에는 저장 못 함', $q$select public.save_survey((select c from s_ids), '마늘', '', null, null)$q$, '필지를 찾을 수 없습니다.');
 reset role;
 select t.ok('빠진 필지는 표에 결과·메모와 함께 남고 removed_at이 찼음',
   (select removed_at is not null and result = '양파' and memo = '메모C' from public.survey_parcels where id = (select c from s_ids)));
@@ -1986,7 +2002,7 @@ select t.ok('anon: survey_parcels select·insert·update·delete 거부',
   and t.err('delete from public.survey_parcels') like '42501:%');
 select t.ok('anon: 답사 RPC 넷 실행 거부',
   t.err('select public.my_survey()') like '42501:%' and t.err('select public.list_survey()') like '42501:%'
-  and t.err($q$select public.import_survey('[]')$q$) like '42501:%' and t.err($q$select public.save_survey(1, null, null)$q$) like '42501:%');
+  and t.err($q$select public.import_survey('[]')$q$) like '42501:%' and t.err($q$select public.save_survey(1, null, null, null, null)$q$) like '42501:%');
 reset role;
 select t.ok('직접 접근 거부 뒤 데이터 그대로(4필지, 결과 그대로)',
   (select count(*) from public.survey_parcels) = 4
@@ -1998,7 +2014,7 @@ set role authenticated;
 select t.login(:'s_on', :'s_on_claims');
 select t.eq('권한 끈 직후 my_survey → false(같은 JWT)', to_jsonb(public.my_survey()), 'false');
 select t.raises('권한 끈 직후 list_survey 거절', 'select public.list_survey()', :'no_survey');
-select t.raises('권한 끈 직후 save_survey 거절', $q$select public.save_survey((select a from s_ids), null, '')$q$, :'no_survey');
+select t.raises('권한 끈 직후 save_survey 거절', $q$select public.save_survey((select a from s_ids), null, '', null, null)$q$, :'no_survey');
 reset role;
 update auth.users set raw_app_meta_data = raw_app_meta_data || '{"survey":true}' where id = :'s_on';
 set role authenticated;
@@ -2006,6 +2022,49 @@ select t.eq('다시 켠 직후 list_survey 됨', to_jsonb(jsonb_array_length(pub
 reset role;
 select t.ok('권한 켜고 끄기는 다른 app_metadata 키를 건드리지 않음',
   (select raw_app_meta_data from auth.users where id = :'s_on') = '{"provider":"email","login_id":"답사원","survey":true}');
+
+-- ---------- save_survey: 두 사람이 같은 필지를 고칠 때(칸마다 3방향 병합) ----------
+-- a는 지금 결과 마늘·메모 메모A. 두 사람(답사원 s_on, 답사비행 s_on2)이 같은 값을 base로 들고 있다.
+create function t.audit_n(p_id bigint) returns bigint
+language sql security definer as $$ select count(*) from public.audit_log where tbl = 'survey_parcels' and row_id = p_id $$;
+set role authenticated;
+select t.login(:'s_on', :'s_on_claims');
+select t.eq('두 사람: A가 메모만 바꿈 → ok',
+  (select jsonb_build_array(r -> 'ok', r -> 'conflict', r #> '{row,result}', r #> '{row,memo}')
+   from (select public.save_survey((select a from s_ids), '마늘', 'A새메모', '마늘', '메모A') r) x),
+  '[true, false, "마늘", "A새메모"]');
+select t.login(:'s_on2', :'s_on2_claims');
+select t.eq('두 사람: B가 옛 base로 결과만 바꿈 → A의 메모는 그대로, 결과는 반영, 적은 사람은 B',
+  (select jsonb_build_array(r -> 'ok', r -> 'conflict', r #> '{row,result}', r #> '{row,memo}', r #> '{row,result_by_name}')
+   from (select public.save_survey((select a from s_ids), '양파', '메모A', '마늘', '메모A') r) x),
+  '[true, false, "양파", "A새메모", "답사비행"]');
+create temp table s_before as select (t.cur((select a from s_ids))).*, t.audit_n((select a from s_ids)) as audit_n;
+select t.login(:'s_on', :'s_on_claims');
+select t.eq('두 사람: 같은 칸(결과)을 둘이 다르게 바꿈 → 충돌, 지금 행을 돌려줌',
+  (select jsonb_build_array(r -> 'ok', r -> 'conflict', r #> '{row,result}', r #> '{row,memo}', r -> 'row' = t.sl((select a from s_ids)))
+   from (select public.save_survey((select a from s_ids), '미경작', 'A새메모', '마늘', 'A새메모') r) x),
+  '[false, true, "양파", "A새메모", true]');
+select t.eq('두 사람: 같은 칸(메모)을 둘이 다르게 바꿈 → 충돌',
+  public.save_survey((select a from s_ids), '양파', 'A가또고침', '양파', '메모A') -> 'conflict', 'true');
+select t.eq('한 칸은 충돌, 다른 칸은 괜찮아도 → 충돌(아무것도 안 씀)',
+  public.save_survey((select a from s_ids), '확인 불가', 'X', '양파', '옛메모') -> 'conflict', 'true');
+select t.eq('서버 값이 이미 새 값과 같으면 충돌 아님(같은 저장을 다시 보냄) → ok',
+  (select jsonb_build_array(r -> 'ok', r -> 'conflict', r #> '{row,result}') from (select public.save_survey((select a from s_ids), '양파', 'A새메모', '마늘', 'A새메모') r) x),
+  '[true, false, "양파"]');
+select t.eq('바뀐 칸이 없으면(새 값 = base) ok, 적은 사람 그대로',
+  (select jsonb_build_array(r -> 'ok', r -> 'conflict', r #> '{row,result_by_name}') from (select public.save_survey((select a from s_ids), '양파', 'A새메모', '양파', 'A새메모') r) x),
+  '[true, false, "답사비행"]');
+select t.eq('비교 전에 맞춤: base 결과 " "는 null, base 메모 null은 ""(새 값도 같으면 변화 없음)',
+  public.save_survey((select b from s_ids), null, '', ' ', null) -> 'conflict', 'false');
+reset role;
+select t.ok('충돌·변화 없음 저장은 행·적은 사람·시각·감사 로그를 바꾸지 않음',
+  (select r.result = s.result and r.memo = s.memo and r.result_by = s.result_by and r.result_at = s.result_at and r.updated_at = s.updated_at
+          and t.audit_n(r.id) = s.audit_n
+   from public.survey_parcels r, s_before s where r.id = s.id));
+select t.ok('save_survey는 5인자 하나뿐(예전 3인자 없음)',
+  (select count(*) from pg_proc where pronamespace = 'public'::regnamespace and proname = 'save_survey') = 1
+  and to_regprocedure('public.save_survey(bigint, text, text)') is null
+  and (select proargnames = '{p_id,p_result,p_memo,p_base_result,p_base_memo}' from pg_proc where oid = 'public.save_survey(bigint, text, text, text, text)'::regprocedure));
 
 -- ---------- auth.users를 못 읽는 환경이면 JWT의 app_metadata.survey로 대신 ----------
 grant usage on schema auth to rls_probe;

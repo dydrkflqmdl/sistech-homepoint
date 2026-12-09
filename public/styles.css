@@ -2704,3 +2704,31 @@ body.dragging .drop-overlay {
   width: 22px;
   height: 22px;
 }
+
+/* 답사 결과·메모 충돌 안내(다른 사람이 먼저 고침). 내가 친 글은 칸에 그대로 있다. memo-ui.js의 충돌 안내와 같은 모양. */
+.survey-conflict {
+  display: grid;
+  gap: 6px;
+  width: 100%;
+  padding: 10px;
+  border: 1px solid #f0b37e;
+  border-radius: 8px;
+  background: #fff4e8;
+  color: var(--text);
+  font-size: 13px;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+
+.survey-conflict p {
+  margin: 0;
+}
+
+.survey-conflict-message {
+  font-weight: 700;
+}
+
+.survey-conflict-latest {
+  color: var(--muted);
+  white-space: pre-wrap;
+}

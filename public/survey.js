@@ -135,13 +135,16 @@ export function readSurveySheets(sheets) {
   return { parcels: errors.length ? [] : parcels, errors };
 }
 
-// 읍면(가나다) → 답사순서(없으면 맨 뒤) 순. 문자 코드 순서라 환경에 따라 달라지지 않는다.
-const byEupmyeonSeq = (a, b) =>
-  (a.eupmyeon ?? '') < (b.eupmyeon ?? '') ? -1 : (a.eupmyeon ?? '') > (b.eupmyeon ?? '') ? 1 : (a.seq ?? Infinity) - (b.seq ?? Infinity) || 0;
+// 화면과 내려받기가 같이 쓰는 순서: 시군(서산시 → 태안군 → 그 밖) → 읍면(문자 코드순이라 환경에 따라 달라지지 않는다) → 답사순서(없으면 맨 뒤).
+const sigunOfParcel = (p) => p.sigun ?? sigunOf(p.pnu);
+const sigunRank = (s) => (s === '서산시' ? 0 : s === '태안군' ? 1 : 2);
+const cmp = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+const compareParcels = (a, b) =>
+  sigunRank(sigunOfParcel(a)) - sigunRank(sigunOfParcel(b)) || cmp(a.eupmyeon ?? '', b.eupmyeon ?? '') || cmp(a.seq ?? Infinity, b.seq ?? Infinity);
 
 // 내려받기용 행: 원본 19열 그대로. 길찾기 링크는 칸 글자 "지도 열기", 결과·메모는 앱에서 적은 값.
 export function surveyExportRows(parcels) {
-  const rows = [...parcels].sort(byEupmyeonSeq).map((p) => [
+  const rows = [...parcels].sort(compareParcels).map((p) => [
     p.eupmyeon, p.seq, p.priority, p.address, p.pnu, p.area, p.jimok, p.uncult, p.team1, p.team2, p.other_crop, p.home, p.home_km, p.lat, p.lng,
     { text: '지도 열기', link: kakaoMapRouteUrl({ name: String(p.address ?? '').replace(/\s+/g, ''), lat: p.lat, lng: p.lng }) },
     p.result ?? '', p.memo ?? '', p.photo ?? null,
@@ -149,15 +152,14 @@ export function surveyExportRows(parcels) {
   return [SURVEY_HEADERS, ...rows];
 }
 
-// 시군(서산시 → 태안군 → 그 밖) → 읍면 순의 묶음. 묶음 안은 답사순서 순.
+// 시군 → 읍면 순의 묶음. 묶음 안은 답사순서 순(surveyExportRows와 같은 순서).
 export function groupByEupmyeon(parcels) {
-  const sigunOrder = (s) => (s === '서산시' ? 0 : s === '태안군' ? 1 : 2);
   const groups = new Map();
-  for (const p of [...parcels].sort(byEupmyeonSeq)) {
-    const sigun = p.sigun ?? sigunOf(p.pnu);
+  for (const p of [...parcels].sort(compareParcels)) {
+    const sigun = sigunOfParcel(p);
     const key = `${sigun}|${p.eupmyeon}`;
     if (!groups.has(key)) groups.set(key, { sigun, eupmyeon: p.eupmyeon, parcels: [] });
     groups.get(key).parcels.push(p);
   }
-  return [...groups.values()].sort((a, b) => sigunOrder(a.sigun) - sigunOrder(b.sigun) || (a.eupmyeon < b.eupmyeon ? -1 : a.eupmyeon > b.eupmyeon ? 1 : 0));
+  return [...groups.values()];
 }

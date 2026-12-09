@@ -5,6 +5,7 @@ import { hooks } from './state.js';
 import { authEpoch, authFailed, currentUser, setLoggingOut } from './session.js';
 import { saveAllMemos } from './memo-ui.js';
 import { confirmDiscardDraft } from './missions-ui.js';
+import { refreshSurveyAccess } from './survey-ui.js';
 import * as loginId from './login-id.js';
 import * as api from './api.js';
 
@@ -246,6 +247,8 @@ async function submitSurvey(user, survey) {
     setAccountsMessage({ notice: `${accountName(user)} 계정의 답사 권한을 ${survey ? '켰' : '껐'}습니다.` });
     renderAccounts();
     refocus(selector);
+    // 본인 계정이면 탭 띠를 바로 보이거나 숨긴다(끄면 답사 탭을 보고 있었어도 홈 포인트로 돌아간다).
+    if (user.id === currentUser?.id) refreshSurveyAccess();
   } catch (err) {
     if (authFailed(err) || epoch !== authEpoch || !accounts.open) return;
     accounts.busy = false;

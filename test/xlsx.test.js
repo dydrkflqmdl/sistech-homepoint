@@ -173,6 +173,14 @@ test('하이퍼링크 칸은 글자는 읽히고 링크는 시트 rels에 외부
   assert.match(text, /Target="https:\/\/map\.kakao\.com\/link\/to\/가가리1-1,36\.5,126\.5\?a=1&amp;b=2" TargetMode="External"/);
 });
 
+test('하이퍼링크 주소·시트 이름 속성에는 _xHHHH_ 이스케이프를 쓰지 않는다(셀 글자만 쓴다)', () => {
+  const url = 'https://example.com/a_x0041_b?p=1&q="2"<3>\u0001';
+  const text = Buffer.from(writeXlsx([{ name: 'a_x0041_', rows: [[{ text: 'g_x0041_', link: url }]] }])).toString('utf8');
+  assert.ok(text.includes('Target="https://example.com/a_x0041_b?p=1&amp;q=&quot;2&quot;&lt;3&gt;" TargetMode="External"'));
+  assert.ok(text.includes('<sheet name="a_x0041_"'));
+  assert.ok(text.includes('<t xml:space="preserve">g_x005F_x0041_</t>')); // 셀 글자는 그대로 이스케이프
+});
+
 test('머리글 행은 굵게, 파일 구성이 엑셀이 요구하는 항목을 갖춘다', () => {
   const text = Buffer.from(writeXlsx([{ name: '표', rows: [['머리'], ['값']] }])).toString('utf8');
   for (const part of ['[Content_Types].xml', '_rels/.rels', 'xl/workbook.xml', 'xl/_rels/workbook.xml.rels', 'xl/styles.xml', 'xl/worksheets/sheet1.xml']) {

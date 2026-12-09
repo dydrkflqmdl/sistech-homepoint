@@ -138,7 +138,7 @@ dataRows[11][4] = dataRows[10][4];
 
 const summarySheet = { name: '요약', rows: [['구분', '필지 수'], ['가나면', 50], ['다라읍', 38], ['합계', 88]] };
 const otherSheet = {
-  name: '부석면 전체',
+  name: '가나면 전체',
   rows: [ORIGINAL_HEADERS.slice(0, 16), ['가나면', 1, null, '다른시트 1-1', '4421099999999999999', 1, '답', '미경작', null, null, null, null, 1, 36.9, 126.9]],
 };
 const surveySheet = { name: '1차 답사', rows: [ORIGINAL_HEADERS, ...dataRows] };
@@ -264,11 +264,11 @@ test('완전히 빈 행은 건너뛰고 그 뒤 행 번호는 그대로 유지�
 // ---------- 오류 ----------
 
 test('"1차 답사" 시트가 없으면 시트 이름들을 알려 준다', () => {
-  const { parcels, errors } = readSurveySheets([{ name: '요약', rows: [] }, { name: '부석면 전체', rows: [] }]);
+  const { parcels, errors } = readSurveySheets([{ name: '요약', rows: [] }, { name: '가나면 전체', rows: [] }]);
   assert.deepEqual(parcels, []);
   assert.equal(errors.length, 1);
   assert.match(errors[0], /'1차 답사' 시트를 찾을 수 없습니다/);
-  assert.match(errors[0], /요약, 부석면 전체/);
+  assert.match(errors[0], /요약, 가나면 전체/);
 });
 
 test('필수 열이 없으면 없는 열 이름을 모두 알려 준다', () => {
@@ -379,6 +379,15 @@ test('내려받기: 읍면 → 답사순서 순, P열 링크, Q·R열 결과·�
   });
   assert.deepEqual(row.slice(16), ['마늘', '밭 가장자리', p.photo]);
   assert.deepEqual(rows[1].slice(16, 18), ['', '']); // 결과·메모가 없으면 빈 문자열
+});
+
+test('내려받기 순서는 화면(groupByEupmyeon)과 같다: 시군 → 읍면 → 답사순서, 순서 없는 필지는 뒤', () => {
+  // 읍면 이름만 보면 '가나면'(태안군)이 '라마면'(서산시)보다 앞이지만, 시군이 먼저다.
+  const mk = (sigun, eupmyeon, seq, n) => ({ sigun, eupmyeon, seq, address: `가가리 ${n}`, pnu: `4421000000000000${String(n).padStart(3, '0')}`, lat: 36 + n / 100, lng: 126 });
+  const list = [mk('태안군', '가나면', 1, 1), mk('', '다라읍', 1, 2), mk('서산시', '라마면', null, 3), mk('서산시', '라마면', 2, 4), mk('서산시', '라마면', 1, 5)];
+  const rows = surveyExportRows(list).slice(1);
+  assert.deepEqual(rows.map((r) => r[3]), ['가가리 5', '가가리 4', '가가리 3', '가가리 1', '가가리 2']);
+  assert.deepEqual(groupByEupmyeon(list).flatMap((g) => g.parcels.map((p) => p.address)), rows.map((r) => r[3]));
 });
 
 test('내려받은 파일: 실제 xlsx로 쓰고 다시 읽으면 같은 값이고, 다시 올려도 같은 필지(결과·메모는 무시)', async () => {

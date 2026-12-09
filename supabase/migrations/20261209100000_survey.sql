@@ -186,9 +186,14 @@ declare
   v_num double precision;
   v_key text;
   v_label text;
-  v_seen jsonb := '{}';            -- 키 → 처음 나온 위치("N행")
   v_obj jsonb;
-  v_clean jsonb := '[]';            -- 검사를 통과해 정리한 행(표 칸 이름)
+  -- 1단계에서 모으는 값(파일 순서, i번째 = i번째 필지). plpgsql 배열 덧붙이기는 제자리라 행 수에 비례한다.
+  a_where text[] := '{}';           -- 위치("N행" 또는 "N번째 필지")
+  a_key text[] := '{}';             -- 키(PNU|7자리 위도|7자리 경도)
+  a_obj jsonb[] := '{}';            -- 검사를 통과해 정리한 행(표 칸 이름)
+  v_err text;
+  v_dup int;
+  v_first int;
   x public.survey_parcels;
   v_id bigint;
   v_removed_at timestamptz;
@@ -212,12 +217,17 @@ begin
   end if;
 
   -- 1단계: 파일 순서대로 검사하고 값을 정리한다. 첫 오류에서 멈추고 아무것도 쓰지 않는다.
+  -- 같은 키 검사는 행마다 하지 않고 끝에서 한 번에 한다(행마다 하면 행 수의 제곱 시간).
+  -- 그래도 알리는 오류는 파일 순서로 첫 오류다: 검사 오류가 나면 거기서 멈추고(v_err), 그 행까지 모은 키에서
+  -- 더 앞선 중복이 있으면 중복을 알린다. 키는 좌표 검사 직후 모으므로, 예전처럼 같은 행의 중복이 숫자·글 칸 오류보다 먼저다.
+  begin
   for r in select e.value from jsonb_array_elements(rows) with ordinality as e (value, n) order by e.n loop
     i := i + 1;
     v_where := case
       when jsonb_typeof(r -> 'line') = 'number' and (r ->> 'line') ~ '^[1-9][0-9]{0,8}$' then (r ->> 'line') || '행'
       else i || '번째 필지'
     end;
+    a_where := array_append(a_where, v_where);
     if jsonb_typeof(r) <> 'object' then
       raise exception using message = format('%s의 형식이 잘못되었습니다.', v_where), errcode = 'P0001';
     end if;
@@ -246,13 +256,7 @@ begin
         errcode = 'P0001';
     end if;
 
-    v_key := v_pnu || '|' || v_lat || '|' || v_lng;
-    if v_seen ? v_key then
-      raise exception using
-        message = format('%s: 같은 필지(PNU·위도·경도)가 %s에도 있습니다.', v_where, v_seen ->> v_key),
-        errcode = 'P0001';
-    end if;
-    v_seen := v_seen || jsonb_build_object(v_key, v_where);
+    a_key := array_append(a_key, v_pnu || '|' || v_lat || '|' || v_lng);
 
     v_obj := jsonb_build_object('pnu', v_pnu, 'lat', v_lat, 'lng', v_lng);
     for v_key, v_label in
@@ -281,14 +285,32 @@ begin
       end if;
       v_obj := v_obj || jsonb_build_object(v_key, left(public.js_trim(normalize(coalesce(r ->> v_key, ''), NFC)), 200));
     end loop;
-    v_clean := v_clean || jsonb_build_array(v_obj);
+    a_obj := array_append(a_obj, v_obj);
   end loop;
+  exception when sqlstate 'P0001' then
+    v_err := sqlerrm;   -- plpgsql 변수는 예외 뒤에도 값이 남는다(모은 배열 포함)
+  end;
+
+  -- 같은 키가 두 번째로 나온 행 중 파일에서 가장 앞선 것
+  select d.n, d.f into v_dup, v_first
+  from (select u.n, min(u.n) over (partition by u.k) as f from unnest(a_key) with ordinality as u (k, n)) d
+  where d.n > d.f
+  order by d.n
+  limit 1;
+  if found then
+    raise exception using
+      message = format('%s: 같은 필지(PNU·위도·경도)가 %s에도 있습니다.', a_where[v_dup], a_where[v_first]),
+      errcode = 'P0001';
+  end if;
+  if v_err is not null then
+    raise exception using message = v_err, errcode = 'P0001';
+  end if;
 
   perform pg_advisory_xact_lock(hashtext('public.import_survey'));
 
   -- 2단계: 넣거나 고치거나 되살린다.
   for x in
-    select * from jsonb_populate_recordset(null::public.survey_parcels, v_clean) c
+    select c.* from unnest(a_obj) as o (v) cross join lateral jsonb_populate_record(null::public.survey_parcels, o.v) c
     order by c.pnu, c.lat, c.lng
   loop
     select p.id, p.removed_at into v_id, v_removed_at
@@ -325,27 +347,39 @@ begin
   -- 3단계: 이번 파일에 없는 필지는 목록에서 뺀다(행과 결과는 남김).
   update public.survey_parcels p set removed_at = now(), updated_at = now()
   where p.removed_at is null
-    and not exists (
-      select from jsonb_populate_recordset(null::public.survey_parcels, v_clean) c
-      where c.pnu = p.pnu and c.lat = p.lat and c.lng = p.lng);
+    and (p.pnu || '|' || p.lat || '|' || p.lng) not in (select unnest(a_key));
   get diagnostics v_removed = row_count;
 
   return jsonb_build_object('inserted', v_inserted, 'updated', v_updated, 'removed', v_removed, 'restored', v_restored);
 end
 $$;
 
--- 필지 한 개의 답사 결과와 메모를 저장하고, 바뀐 필지(list_survey 원소와 같은 모양)를 돌려준다.
---   p_result: '마늘'·'양파'·'미경작'·'기타 작물'·'확인 불가' 또는 null·빈 값(결과 비움). 앞뒤 공백은 뗀다.
---   p_memo: null이면 빈 메모. 2000자로 자른다(update_memo와 같다).
---   result_by·result_by_name·result_at은 저장한 사람·시각으로 채운다(비울 때도).
+-- 필지 한 개의 답사 결과와 메모를 저장한다. 두 사람이 같은 필지를 고쳐도 앞사람의 값을 조용히 덮지 않게 칸마다 3방향으로 합친다.
+--   p_result·p_memo: 저장할 새 값. p_base_result·p_base_memo: 화면이 마지막으로 본 서버 값.
+--   비교 전에 결과는 NFC·앞뒤 공백 정리 뒤 ''를 null로, 메모는 null을 ''로 맞춘다. 새 메모는 2000자로 자른다(update_memo와 같다).
+--   칸마다: 새 값 = base면 그 칸은 손대지 않는다(서버 값 유지). 다르면 서버 값 = base일 때만 쓰고,
+--   서버 값이 이미 새 값과 같으면 쓸 것이 없고(같은 저장을 다시 보냄), 그 밖에는 충돌이다.
+--   충돌이 하나라도 있으면 아무것도 쓰지 않고 {"ok": false, "conflict": true, "row": 지금 행}을 돌려준다(예외 아님).
+--   성공이면 {"ok": true, "conflict": false, "row": 저장 뒤 행}. 실제로 바뀐 칸이 없으면 쓰지 않는다(result_by·result_at·감사 로그 그대로).
+--   row는 list_survey 원소와 같은 모양이다.
+--   쓸 때 result_by·result_by_name·result_at을 저장한 사람·시각으로 채운다(결과를 비울 때도).
 --   아이디는 save_mission의 이름과 같은 규칙: JWT의 app_metadata.login_id → user_metadata.login_id → email의 @ 앞부분.
---   목록에서 빠진 필지(removed_at)나 없는 번호는 '필지를 찾을 수 없습니다.'
-create or replace function public.save_survey(p_id bigint, p_result text, p_memo text) returns jsonb
+--   예외: 로그인·답사 권한, 다섯 값 밖의 결과('답사 결과가 잘못되었습니다.'), 목록에서 빠진 필지(removed_at)나 없는 번호('필지를 찾을 수 없습니다.'),
+--   아이디를 알 수 없음.
+-- 예전 3인자 판(덮어쓰기)은 지운다. 재실행해도 되게 if exists.
+drop function if exists public.save_survey(bigint, text, text);
+create or replace function public.save_survey(p_id bigint, p_result text, p_memo text, p_base_result text, p_base_memo text)
+returns jsonb
 language plpgsql volatile security definer
 set search_path = ''
 as $$
 declare
   v_result text;
+  v_memo text;
+  v_base_result text;
+  v_base_memo text;
+  v_set_result boolean;
+  v_set_memo boolean;
   v_claims jsonb;
   v_name text;
   v_row public.survey_parcels;
@@ -361,6 +395,9 @@ begin
   if v_result is not null and v_result not in ('마늘', '양파', '미경작', '기타 작물', '확인 불가') then
     raise exception using message = '답사 결과가 잘못되었습니다.', errcode = 'P0001';
   end if;
+  v_memo := left(coalesce(p_memo, ''), 2000);
+  v_base_result := nullif(public.js_trim(normalize(coalesce(p_base_result, ''), NFC)), '');
+  v_base_memo := coalesce(p_base_memo, '');
 
   begin
     v_claims := auth.jwt();
@@ -375,19 +412,33 @@ begin
     raise exception using message = '저장한 사람의 아이디를 알 수 없습니다. 다시 로그인해 주세요.', errcode = 'P0001';
   end if;
 
+  -- 행을 잠그고 읽어 비교와 저장 사이에 다른 저장이 끼지 못하게 한다(동시 저장은 줄 서서 뒤엣것이 바뀐 값을 보고 판정된다).
+  select * into v_row from public.survey_parcels where id = p_id and removed_at is null for no key update;
+  if not found then
+    raise exception using message = '필지를 찾을 수 없습니다.', errcode = 'P0001';
+  end if;
+
+  if (v_result is distinct from v_base_result and v_row.result is distinct from v_base_result and v_row.result is distinct from v_result)
+     or (v_memo <> v_base_memo and v_row.memo <> v_base_memo and v_row.memo <> v_memo) then
+    return jsonb_build_object('ok', false, 'conflict', true, 'row', public.survey_json(v_row));
+  end if;
+  -- 여기 오면 충돌 없음: 바꾸려는 칸은 서버 값이 base이거나 이미 새 값이다.
+  v_set_result := v_result is distinct from v_base_result and v_row.result is distinct from v_result;
+  v_set_memo := v_memo <> v_base_memo and v_row.memo <> v_memo;
+  if not v_set_result and not v_set_memo then
+    return jsonb_build_object('ok', true, 'conflict', false, 'row', public.survey_json(v_row));
+  end if;
+
   update public.survey_parcels set
-    result = v_result,
-    memo = left(coalesce(p_memo, ''), 2000),
+    result = case when v_set_result then v_result else result end,
+    memo = case when v_set_memo then v_memo else memo end,
     result_by = auth.uid(),
     result_by_name = left(v_name, 200),
     result_at = now(),
     updated_at = now()
-  where id = p_id and removed_at is null
+  where id = p_id
   returning * into v_row;
-  if not found then
-    raise exception using message = '필지를 찾을 수 없습니다.', errcode = 'P0001';
-  end if;
-  return public.survey_json(v_row);
+  return jsonb_build_object('ok', true, 'conflict', false, 'row', public.survey_json(v_row));
 end
 $$;
 
@@ -404,13 +455,13 @@ revoke all on function
   public.my_survey(),
   public.list_survey(),
   public.import_survey(jsonb),
-  public.save_survey(bigint, text, text)
+  public.save_survey(bigint, text, text, text, text)
 from public, anon;
 grant execute on function
   public.my_survey(),
   public.list_survey(),
   public.import_survey(jsonb),
-  public.save_survey(bigint, text, text)
+  public.save_survey(bigint, text, text, text, text)
 to authenticated;
 
 -- PostgREST가 새 RPC를 바로 쓰도록 스키마 캐시를 다시 읽게 한다.

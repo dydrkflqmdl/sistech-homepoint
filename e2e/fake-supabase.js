@@ -34,6 +34,7 @@
 //   fnDelay                 functions.invoke 응답 지연(ms). 없으면 delay
 //   [답사 탭] my_survey·list_survey·import_survey·save_survey 흉내. 권한은 이메일 목록(setSurveyUsers)이 정한다
 //   setSurveyUsers(emails)  이 이메일 계정만 답사 권한이 있다(없으면 my_survey는 false, 나머지 RPC는 '답사 권한이 없습니다.' P0001). 세션 app_metadata.survey와 admin-users list의 survey도 이 값
+//   save_survey(…, p_base_result, p_base_memo): 칸마다 3방향 병합, 충돌은 { ok: false, conflict: true, row }(예외 아님). import_survey의 갱신 수는 파일 칸이 실제로 바뀐 필지만
 //   seedSurvey(rows)        답사 필지 표를 이 행들로 바꾼다(id는 1부터, removed_at 없음). 행은 list_survey 원소 키 중 일부만 줘도 된다
 //   survey()                지금 답사 표(목록에서 빠진 행 포함) 복사본. removed_at이 있으면 목록에서 빠진 것
 //   admin-users: list에 survey(boolean), set_survey({ user_id, survey: boolean }) → { ok, user }(boolean이 아니면 400)
@@ -266,24 +267,41 @@
         fields.lng = roundCoord(r.lng);
         const existing = store.rows.find((x) => surveyKey(x) === key);
         if (!existing) { store.rows.push(surveyBlank(store.next++, { ...fields, sigun: fields.sigun ?? '' })); inserted++; continue; }
-        if (existing.removed_at) { existing.removed_at = null; restored++; }
+        // DB와 같은 규칙: 파일 칸이 실제로 바뀐 필지만 '갱신'으로 센다. 목록에서 빠져 있던 필지는 '되살림'.
+        const changed = SURVEY_FILE_FIELDS.some((f) => (existing[f] ?? null) !== fields[f]);
+        if (existing.removed_at) { existing.removed_at = null; restored++; } else if (changed) updated++;
         Object.assign(existing, fields);
-        updated++;
       }
       for (const x of store.rows) if (!x.removed_at && !fileKeys.has(surveyKey(x))) { x.removed_at = now(); removed++; }
       save(SURVEY_KEY, store);
       return { result: { inserted, updated, removed, restored }, wrote: false };
     },
-    save_survey: (_db, { p_id, p_result, p_memo } = {}, session) => {
+    // 계약: save_survey(p_id, p_result, p_memo, p_base_result, p_base_memo). 칸마다 3방향 병합: 내 값이 base면 그 칸은 건드리지 않고,
+    // 다르면 서버 현재 값이 내 값과 같을 때는 쓸 것 없음(ok), base일 때만 쓰고, 아니면 충돌(아무것도 안 쓰고 서버 현재 행을 돌려준다). 충돌은 예외가 아니다.
+    // 바뀐 칸이 하나도 없으면 쓰지 않고(result_by·result_at 그대로) ok. 정리: result는 NFC·앞뒤 공백 뗀 뒤 ''→null, memo는 null→'', 새 memo는 2000자로 자른다.
+    save_survey: (_db, { p_id, p_result, p_memo, p_base_result, p_base_memo } = {}, session) => {
       denySurvey(session);
-      const result = jsTrim(p_result ?? '') || null;
+      const normResult = (v) => jsTrim(String(v ?? '').normalize('NFC')) || null;
+      const result = normResult(p_result);
       if (result !== null && !SURVEY_RESULTS.includes(result)) throw new RpcError('답사 결과가 잘못되었습니다.');
       const store = getSurvey();
       const row = store.rows.find((x) => x.id === p_id && !x.removed_at);
       if (!row) throw new RpcError('필지를 찾을 수 없습니다.');
-      Object.assign(row, { result, memo: String(p_memo ?? '').slice(0, 2000), result_by_name: load(USERS_KEY, {})[session.user.email] ?? session.user.email.split('@')[0], result_at: now() });
-      save(SURVEY_KEY, store);
-      return { result: surveyJson(row), wrote: false };
+      const memo = String(p_memo ?? '').slice(0, 2000);
+      const baseResult = normResult(p_base_result);
+      const baseMemo = String(p_base_memo ?? '');
+      const cur = { result: row.result ?? null, memo: row.memo ?? '' };
+      const fields = [['result', result, baseResult], ['memo', memo, baseMemo]];
+      if (fields.some(([f, mine, base]) => mine !== base && cur[f] !== mine && cur[f] !== base)) {
+        return { result: { ok: false, conflict: true, row: surveyJson(row) }, wrote: false };
+      }
+      const writes = fields.filter(([f, mine, base]) => mine !== base && cur[f] !== mine);
+      if (writes.length > 0) {
+        for (const [f, mine] of writes) row[f] = mine;
+        Object.assign(row, { result_by_name: load(USERS_KEY, {})[session.user.email] ?? session.user.email.split('@')[0], result_at: now() });
+        save(SURVEY_KEY, store);
+      }
+      return { result: { ok: true, conflict: false, row: surveyJson(row) }, wrote: false };
     },
     log_login: (db, { p_user_agent } = {}, session) => {
       // 서버 트리거가 방금(5초 안) 기록했으면 중복으로 넣지 않는다.

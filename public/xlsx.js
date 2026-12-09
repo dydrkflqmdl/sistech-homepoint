@@ -240,7 +240,9 @@ const escText = (s) =>
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
-const escAttr = (s) => escText(s).replace(/"/g, '&quot;');
+// 속성 값(하이퍼링크 주소·시트 이름)에는 셀 글자용 _xHHHH_ 이스케이프를 쓰지 않는다(읽는 쪽이 풀지 않아 _x0041_이 _x005F_x0041_로 바뀐다).
+// XML이 못 쓰는 문자는 지우고, & < > "만 바꾼다.
+const escAttr = (s) => s.replace(BAD_CHARS, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 
 const colName = (i) => {
   let s = '';
